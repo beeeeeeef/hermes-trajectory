@@ -461,6 +461,19 @@ function gapBefore(entries, index) {
   return null
 }
 
+/**
+ * What one stop in the timeline cost. A finished tool reports its own duration;
+ * anything else is measured as wall-clock time since the previous stop, which is
+ * the only honest number available — the gateway sends no duration for text.
+ */
+function stepCost(entries, index) {
+  const current = entries[index]
+  if (typeof current?.durationS === 'number') return { seconds: current.durationS, exact: true }
+  if (current?.status === 'running') return null
+  const gap = gapBefore(entries, index)
+  return gap === null ? null : { seconds: gap, exact: false }
+}
+
 function sourceBadge(entry) {
   if (entry.kind !== 'tool') return ''
   if (entry.origin === 'live') return 'live'
@@ -540,7 +553,7 @@ function roleToneOf(entry) {
   return 'var(--ui-text-tertiary)'
 }
 
-function EntryRow({ entry, gapS }) {
+function EntryRow({ entry, cost }) {
   const [open, setOpen] = useState(false)
   const [mounted, setMounted] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -552,7 +565,6 @@ function EntryRow({ entry, gapS }) {
   const sections = detailSectionsOf(entry)
   const source = sourceBadge(entry)
   const time = typeof entry.at === 'number' ? new Date(entry.at).toLocaleTimeString() : ''
-  const duration = isTool && entry.durationS !== null ? `${entry.durationS.toFixed(2)}s` : ''
   const accent = roleToneOf(entry)
   const reduceMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -626,11 +638,12 @@ function EntryRow({ entry, gapS }) {
             children: source
           })
         : null,
-      duration
-        ? jsx('span', { title: 'Tool duration', className: 'shrink-0 text-[0.625rem] tabular-nums text-(--ui-text-tertiary)', children: duration })
-        : null,
-      gapS !== null
-        ? jsx('span', { title: 'Time since the previous event', className: 'shrink-0 text-[0.625rem] tabular-nums text-(--ui-text-quaternary)', children: `+${formatGap(gapS)}` })
+      cost
+        ? jsx('span', {
+            title: cost.exact ? 'How long this step took' : 'Time since the previous step',
+            className: 'shrink-0 text-[0.625rem] tabular-nums text-(--ui-text-quaternary)',
+            children: formatGap(cost.seconds)
+          })
         : null,
       disclosure.expandable
         ? jsx('span', { className: 'shrink-0 text-[0.625rem] text-(--ui-text-quaternary)', children: open ? '▾' : '▸' })
@@ -789,7 +802,7 @@ function TrajectoryPanel() {
               jsx('div', { className: 'text-[0.75rem] text-(--ui-text-secondary)', children: 'No records yet.' }),
               jsx('div', { className: 'text-[0.6875rem] text-(--ui-text-tertiary)', children: 'Send a message to start the ledger.' })
             ] })
-        : jsx('div', { className: 'px-1 pt-1', children: entries.map((entry, index) => jsx(EntryRow, { entry, gapS: gapBefore(entries, index) }, entry.key)) }),
+        : jsx('div', { className: 'px-1 pt-1', children: entries.map((entry, index) => jsx(EntryRow, { entry, cost: stepCost(entries, index) }, entry.key)) }),
     stream.text || stream.reasoning
       ? StreamTail({ stream })
       : null,

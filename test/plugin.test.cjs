@@ -315,6 +315,16 @@ const history = {
   assert.equal(capped.sandbox.gapBefore(gaps, 1), 1.5)
   assert.equal(capped.sandbox.gapBefore(gaps, 2), null, 'untimed rows do not invent a step duration')
   assert.equal(capped.sandbox.gapBefore(gaps, 3), 2.5, 'gap measures from the nearest earlier timed event')
+  const costs = [
+    { key: 'a', at: 1000, status: 'done' },
+    { key: 'b', at: 2500, status: 'done' },
+    { key: 'c', at: 2500, status: 'done', durationS: 1.14 },
+    { key: 'd', at: 3500, status: 'running' }
+  ]
+  assert.equal(capped.sandbox.stepCost(costs, 0), null, 'the first stop has nothing to measure against')
+  assert.deepEqual({ ...capped.sandbox.stepCost(costs, 1) }, { seconds: 1.5, exact: false }, 'text is billed wall-clock time since the last stop')
+  assert.deepEqual({ ...capped.sandbox.stepCost(costs, 2) }, { seconds: 1.14, exact: true }, 'a finished tool reports its own duration')
+  assert.equal(capped.sandbox.stepCost(costs, 3), null, 'a running tool has no duration yet')
   assert.equal(capped.sandbox.formatGap(0.4), '400ms')
   assert.equal(capped.sandbox.formatGap(1.5), '1.5s')
   assert.equal(capped.sandbox.formatGap(125), '2m 5s')

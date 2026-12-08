@@ -231,6 +231,7 @@ function applyMessageStart(event) {
   resetStream()
   resetAgents()
   $state.set({ ...$state.get(), activity: 'generating' })
+  startApprovalWatch()
 }
 
 function applyMessageComplete(event) {
@@ -238,6 +239,8 @@ function applyMessageComplete(event) {
   if (!matchesSession(sessionId, event?.profile)) return
   resetStream()
   $state.set({ ...$state.get(), activity: 'idle' })
+  stopApprovalWatch()
+  resetApprovals()
 }
 
 function applyToolStart(event) {
@@ -826,6 +829,7 @@ function snapshotAgents() {
 
 function resetAgents() {
   if (Object.keys($agents.get()).length > 0) $agents.set(EMPTY_AGENTS)
+  resetApprovals()
 }
 
 function formatTokens(count) {
@@ -890,10 +894,88 @@ function StreamTail({ stream }) {
   })
 }
 
+const MAX_APPROVALS = 20
+const EMPTY_APPROVALS = []
+const $approvals = atom(EMPTY_APPROVALS)
+let approvalRequestGeneration = 0
+let approvalWatch = 0
+
+async function pollApprovals(options = {}) {
+  const request = options.request ?? host.request
+  const current = $state.get()
+  if (!current.sessionId) return $approvals.get()
+  const generation = ++approvalRequestGeneration
+  try {
+    const result = await request('approval.pending', { session_id: current.sessionId, profile: current.profile })
+    if (generation !== approvalRequestGeneration) return $approvals.get()
+    const rows = Array.isArray(result?.approvals) ? result.approvals : []
+    const mapped = rows.slice(0, MAX_APPROVALS).map(row => ({
+      id: String(row?.request_id ?? ''),
+      command: typeof row?.command === 'string' ? row.command : '',
+      description: typeof row?.description === 'string' ? row.description : ''
+    }))
+    $approvals.set(mapped)
+    return mapped
+  } catch {
+    return $approvals.get()
+  }
+}
+
+function snapshotApprovals() {
+  return $approvals.get()
+}
+
+function resetApprovals() {
+  if ($approvals.get().length > 0) $approvals.set(EMPTY_APPROVALS)
+}
+
+function applyApprovalCancelled(event) {
+  if (!matchesSession(event?.session_id, event?.profile)) return
+  const cancelled = Array.isArray(event?.payload?.request_ids) ? event.payload.request_ids.map(String) : []
+  const current = $approvals.get()
+  if (current.length === 0) return
+  const rest = cancelled.length === 0 ? EMPTY_APPROVALS : current.filter(row => !cancelled.includes(row.id))
+  if (rest.length !== current.length) $approvals.set(rest)
+}
+
+function startApprovalWatch() {
+  // Approvals are a queue the client has to ask about: the gateway pushes only
+  // `approval.cancelled`. Poll while a turn runs so a blocked tool stays visible.
+  if (approvalWatch) return
+  if (typeof window === 'undefined' || typeof setInterval !== 'function') return
+  void pollApprovals()
+  const timer = setInterval(() => { void pollApprovals() }, 2000)
+  if (typeof timer?.unref === 'function') timer.unref()
+  approvalWatch = timer
+}
+
+function stopApprovalWatch() {
+  if (!approvalWatch) return
+  if (typeof clearInterval === 'function') clearInterval(approvalWatch)
+  approvalWatch = 0
+}
+
+function ApprovalBanner({ rows }) {
+  if (!rows || rows.length === 0) return null
+  const first = rows[0]
+  const label = first.command || first.description || first.id
+  return jsxs('div', {
+    'data-trajectory-approval': 'true',
+    className: 'mx-1 mb-1 flex items-baseline gap-1 rounded-md border px-1.5 py-1 text-[0.6875rem]',
+    style: { borderColor: 'var(--ui-warning, #d9a536)' },
+    children: [
+      jsx('span', { className: 'shrink-0', style: { color: 'var(--ui-warning, #d9a536)' }, children: '⏸' }),
+      jsx('span', { className: 'shrink-0 font-medium', children: rows.length > 1 ? `Waiting for ${rows.length} approvals` : 'Waiting for approval' }),
+      jsx('span', { className: 'min-w-0 truncate font-mono text-(--ui-text-tertiary)', title: label, children: label })
+    ]
+  })
+}
+
 function TrajectoryPanel() {
   const state = useValue($state)
   const stream = useValue($stream)
   const agents = useValue($agents)
+  const approvals = useValue($approvals)
   const sessionId = useValue(host.state.focusedSessionId)
   const profile = useValue(host.state.focusedSessionProfile)
   const scrollRef = useRef(null)
@@ -944,6 +1026,7 @@ function TrajectoryPanel() {
         })
       ] })
     ] }),
+    ApprovalBanner({ rows: approvals }),
     state.loading && entries.length === 0
       ? jsx('div', { className: 'px-2 py-2 text-[0.75rem] text-(--ui-text-tertiary)', children: 'Reading session history…' })
       : entries.length === 0
@@ -986,6 +1069,7 @@ export default {
     ctx.onEvent('subagent.tool', applySubagentTool)
     ctx.onEvent('subagent.progress', applySubagentTool)
     ctx.onEvent('subagent.complete', applySubagentComplete)
+    ctx.onEvent('approval.cancelled', applyApprovalCancelled)
     ctx.onEvent('message.complete', event => {
       const sessionId = event?.session_id
       const profile = event?.profile

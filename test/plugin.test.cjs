@@ -603,5 +603,48 @@ const history = {
   const block = findNode(subs.sandbox.TrajectoryPanel(), 'data-trajectory-agents')
   assert.ok(block, 'the panel renders a subagent block while children run')
 
-  console.log('PASS trajectory: history mapping, tool merge, duplicate complete, orphan complete, refresh callback, session race, degraded host, live progress, live stream, subagents')
+  // ── approvals ────────────────────────────────────────────────────
+  let pending = { approvals: [
+    { request_id: 'r1', command: 'rm -rf build', description: 'delete build dir' },
+    { request_id: 'r2', command: 'git push', description: 'push branch' }
+  ] }
+  const gate = load({
+    'session.history': async () => ({ count: 0, messages: [] }),
+    'approval.pending': async () => pending
+  })
+  await gate.sandbox.loadTrajectory('runtime-1', 'tech')
+  assert.equal(gate.sandbox.snapshotApprovals().length, 0, 'no banner before the first poll')
+
+  const polls = await gate.sandbox.pollApprovals()
+  assert.deepEqual(polls.map(row => row.id), ['r1', 'r2'])
+  assert.equal(polls[0].command, 'rm -rf build')
+  assert.deepEqual(
+    gate.calls.filter(call => call.method === 'approval.pending').map(call => call.params.session_id),
+    ['runtime-1'],
+    'the poll asks for this session'
+  )
+  assert.ok(findNode(gate.sandbox.TrajectoryPanel(), 'data-trajectory-approval'), 'a pending approval is visible without opening anything')
+
+  pending = { approvals: [] }
+  await gate.sandbox.pollApprovals()
+  assert.equal(gate.sandbox.snapshotApprovals().length, 0, 'an empty queue clears the banner')
+  assert.equal(findNode(gate.sandbox.TrajectoryPanel(), 'data-trajectory-approval'), null)
+
+  pending = { approvals: [{ request_id: 'r3', command: 'kill 4242' }] }
+  await gate.sandbox.pollApprovals()
+  gate.listeners.get('approval.cancelled')[0]({ session_id: 'runtime-1', profile: 'tech', payload: { cancelled_count: 1, request_ids: ['r3'] } })
+  assert.equal(gate.sandbox.snapshotApprovals().length, 0, 'a cancelled approval is dropped without another round trip')
+
+  pending = { approvals: Array.from({ length: 30 }, (unused, index) => ({ request_id: 'bulk-' + index, command: 'cmd ' + index })) }
+  await gate.sandbox.pollApprovals()
+  assert.equal(gate.sandbox.snapshotApprovals().length, 20, 'the banner is capped')
+
+  const broken = load({
+    'session.history': async () => ({ count: 0, messages: [] }),
+    'approval.pending': async () => { throw new Error('gateway down') }
+  })
+  await broken.sandbox.loadTrajectory('runtime-1', 'tech')
+  assert.equal((await broken.sandbox.pollApprovals()).length, 0, 'a failed poll keeps the pane usable')
+
+  console.log('PASS trajectory: history mapping, tool merge, duplicate complete, orphan complete, refresh callback, session race, degraded host, live progress, live stream, subagents, approvals')
 })().catch(error => { console.error(error); process.exitCode = 1 })

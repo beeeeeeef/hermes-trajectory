@@ -10,7 +10,7 @@ function atom(value) {
   return { value, get() { return this.value }, set(next) { this.value = next } }
 }
 
-function load(requests) {
+function load(requests, options = {}) {
   const calls = []
   const disposers = []
   const created = []
@@ -18,7 +18,7 @@ function load(requests) {
   const sandbox = {
     atom,
     host: {
-      state: {
+      state: options.hostState ?? {
         focusedSessionId: atom('runtime-1'),
         focusedSessionProfile: atom('tech'),
         focusedStoredSessionId: atom('stored-1')
@@ -28,7 +28,8 @@ function load(requests) {
         const handler = requests[method]
         if (handler === undefined) throw new Error(`unexpected ${method}`)
         return await handler(params)
-      }
+      },
+      ...(options.host ?? {})
     },
     useValue: value => (typeof value?.get === 'function' ? value.get() : value),
     useState: initial => [initial, () => {}],
@@ -71,7 +72,8 @@ function load(requests) {
       disposers.push(dispose)
       return dispose
     },
-    onDispose: () => () => {}
+    onDispose: () => () => {},
+    ...(options.ctx ?? {})
   }
   sandbox.plugin.register(ctx)
   return { sandbox, calls, created, listeners }
@@ -394,5 +396,40 @@ const history = {
   assert.equal(repairCalls.length, 1, 'the repair must not run again on later reloads')
   assert.equal(sandbox.snapshotEntries().length, beforeStart, 'message.start must not invent a user row')
 
-  console.log('PASS trajectory: history mapping, tool merge, duplicate complete, orphan complete, refresh callback, session race')
+  // Degraded-host matrix: older desktops lack storage/undismissPane or send a
+  // legacy payload. None of these may throw or blank the panel.
+  const bare = load({ 'session.history': async () => ({ count: 0, messages: [] }) })
+  assert.deepEqual(bare.created.map(item => item.id), ['panel'], 'registration survives a host without storage or undismissPane')
+  await bare.sandbox.loadTrajectory('runtime-1', 'tech')
+
+  bare.sandbox.applyToolComplete({
+    session_id: 'runtime-1',
+    profile: 'tech',
+    payload: { tool_id: 'call_legacy', name: 'terminal', result: { success: true, output: 'ok' } }
+  })
+  const legacy = bare.sandbox.snapshotEntries().find(entry => entry.key === 'tool:call_legacy')
+  assert.equal(legacy.failure, false, 'a payload without is_error is not failed')
+  assert.match(legacy.result, /ok/, 'an object result is stringified instead of throwing')
+  assert.equal(legacy.durationS, null, 'a missing duration stays null')
+
+  const beforeOrphan = bare.sandbox.snapshotEntries().length
+  bare.sandbox.applyToolComplete({ session_id: 'runtime-1', profile: 'tech', payload: { name: 'terminal', result: 'x' } })
+  assert.equal(bare.sandbox.snapshotEntries().length, beforeOrphan, 'a payload without tool_id is ignored, not crashed on')
+
+  const failing = load({ 'session.history': async () => { throw new Error('gateway down') } })
+  assert.equal(await failing.sandbox.loadTrajectory('runtime-1', 'tech'), false)
+  assert.equal(failing.sandbox.snapshotEntries().length, 0)
+  assert.ok(failing.sandbox.TrajectoryPanel(), 'the panel still renders after a failed history read')
+
+  const malformed = load({ 'session.history': async () => ({ count: 3, messages: null }) })
+  assert.equal(await malformed.sandbox.loadTrajectory('runtime-1', 'tech'), true)
+  assert.equal(malformed.sandbox.snapshotEntries().length, 0, 'a malformed history response yields no entries')
+
+  const idle = load({}, { hostState: { focusedSessionId: atom(null), focusedSessionProfile: atom('tech') } })
+  const emptyPanel = idle.sandbox.TrajectoryPanel()
+  assert.equal(emptyPanel.props.children[0].props.children, 'No active session', 'no focused session shows the empty state')
+  assert.equal(await idle.sandbox.loadTrajectory(null, 'tech'), false, 'an empty session id skips the request')
+  assert.equal(idle.calls.length, 0)
+
+  console.log('PASS trajectory: history mapping, tool merge, duplicate complete, orphan complete, refresh callback, session race, degraded host')
 })().catch(error => { console.error(error); process.exitCode = 1 })

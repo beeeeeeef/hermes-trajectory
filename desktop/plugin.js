@@ -42,6 +42,12 @@ const MAX_STREAM_CHARS = 20000
 const $stream = atom(EMPTY_STREAM)
 let streamBuffer = EMPTY_STREAM
 let streamFrame = 0
+// One live child per delegated task. Kept out of entries: a delegate call emits
+// dozens of frames, and entries are capped at 100, so folding children into the
+// timeline would push the parent's own history out of view.
+const MAX_AGENTS = 20
+const EMPTY_AGENTS = {}
+const $agents = atom(EMPTY_AGENTS)
 const MAX_BUFFERED_TOOLS = 200
 let historyRequestGeneration = 0
 
@@ -175,6 +181,7 @@ async function loadTrajectory(sessionId, profile, options = {}) {
     activity: previous.activity ?? 'idle'
   })
   if (!sameSession) resetStream()
+  if (!sameSession) resetAgents()
   try {
     const result = await request('session.history', { session_id: sessionId, profile })
     const rows = Array.isArray(result?.messages) ? result.messages : []
@@ -222,6 +229,7 @@ function applyMessageStart(event) {
   const sessionId = event?.session_id
   if (!matchesSession(sessionId, event?.profile)) return
   resetStream()
+  resetAgents()
   $state.set({ ...$state.get(), activity: 'generating' })
 }
 
@@ -725,6 +733,148 @@ function EntryRow({ entry, cost }) {
   })
 }
 
+function agentIdOf(payload) {
+  const id = payload?.subagent_id ?? payload?.delegation_id
+  return typeof id === 'string' && id !== '' ? id : ''
+}
+
+function put(target, key, value) {
+  if (value === undefined || value === null || value === '') return
+  target[key] = value
+}
+
+function pruneAgents(store) {
+  const keys = Object.keys(store)
+  if (keys.length < MAX_AGENTS) return store
+  const drop = keys
+    .map(key => [key, store[key].startedAt ?? 0])
+    .sort((left, right) => left[1] - right[1])
+    .slice(0, keys.length - MAX_AGENTS + 1)
+    .map(pair => pair[0])
+  const next = { ...store }
+  for (const key of drop) delete next[key]
+  return next
+}
+
+function upsertAgent(payload, patch) {
+  const id = agentIdOf(payload)
+  if (!id) return
+  const store = $agents.get()
+  const base = store[id] ?? {
+    id,
+    goal: '',
+    model: '',
+    depth: 1,
+    taskIndex: 0,
+    taskCount: 1,
+    status: 'running',
+    toolName: '',
+    toolCount: 0,
+    inputTokens: null,
+    outputTokens: null,
+    durationS: null,
+    summary: '',
+    startedAt: Date.now()
+  }
+  $agents.set({ ...(store[id] ? store : pruneAgents(store)), [id]: { ...base, ...patch } })
+}
+
+function applySubagentSpawn(event) {
+  if (!matchesSession(event?.session_id, event?.profile)) return
+  const payload = event?.payload
+  const patch = { status: 'running' }
+  put(patch, 'goal', typeof payload?.goal === 'string' ? payload.goal : undefined)
+  put(patch, 'model', payload?.model)
+  if (Number.isFinite(payload?.depth)) patch.depth = payload.depth
+  if (Number.isFinite(payload?.task_index)) patch.taskIndex = payload.task_index
+  if (Number.isFinite(payload?.task_count)) patch.taskCount = payload.task_count
+  upsertAgent(payload, patch)
+}
+
+function applySubagentTool(event) {
+  if (!matchesSession(event?.session_id, event?.profile)) return
+  const payload = event?.payload
+  const running = $agents.get()[agentIdOf(payload)]
+  const patch = { status: 'running' }
+  put(patch, 'toolName', typeof payload?.tool_name === 'string' ? payload.tool_name : undefined)
+  patch.toolCount = Number.isFinite(payload?.tool_count) ? payload.tool_count : (running?.toolCount ?? 0) + 1
+  if (Number.isFinite(payload?.input_tokens)) patch.inputTokens = payload.input_tokens
+  if (Number.isFinite(payload?.output_tokens)) patch.outputTokens = payload.output_tokens
+  upsertAgent(payload, patch)
+}
+
+function applySubagentComplete(event) {
+  if (!matchesSession(event?.session_id, event?.profile)) return
+  const payload = event?.payload
+  const patch = { status: typeof payload?.status === 'string' && payload.status ? payload.status : 'complete' }
+  if (Number.isFinite(payload?.duration_seconds)) patch.durationS = payload.duration_seconds
+  if (Number.isFinite(payload?.tool_count)) patch.toolCount = payload.tool_count
+  if (Number.isFinite(payload?.input_tokens)) patch.inputTokens = payload.input_tokens
+  if (Number.isFinite(payload?.output_tokens)) patch.outputTokens = payload.output_tokens
+  put(patch, 'summary', typeof payload?.summary === 'string' ? payload.summary : undefined)
+  upsertAgent(payload, patch)
+}
+
+/** Delegated children in task order, which is the order the user asked for them. */
+function agentRowsOf(store) {
+  return Object.values(store ?? {}).sort((left, right) => (left.taskIndex - right.taskIndex) || (left.startedAt - right.startedAt))
+}
+
+function snapshotAgents() {
+  return $agents.get()
+}
+
+function resetAgents() {
+  if (Object.keys($agents.get()).length > 0) $agents.set(EMPTY_AGENTS)
+}
+
+function formatTokens(count) {
+  if (!Number.isFinite(count)) return ''
+  if (count < 1000) return String(count)
+  return `${(count / 1000).toFixed(1)}k`
+}
+
+function agentMeta(agent) {
+  const parts = []
+  if (agent.model) parts.push(agent.model)
+  if (agent.toolCount) parts.push(`${agent.toolCount} tools`)
+  if (Number.isFinite(agent.inputTokens) || Number.isFinite(agent.outputTokens)) {
+    parts.push(`${formatTokens(agent.inputTokens ?? 0)}/${formatTokens(agent.outputTokens ?? 0)} tok`)
+  }
+  if (Number.isFinite(agent.durationS)) parts.push(formatGap(agent.durationS))
+  return parts.join(' \u00b7 ')
+}
+
+function agentMark(agent) {
+  if (agent.status === 'running') return { glyph: '\u25cf', color: 'var(--ui-accent)' }
+  if (agent.status === 'complete' || agent.status === 'done') return { glyph: '\u2713', color: undefined }
+  return { glyph: '\u00d7', color: 'var(--ui-danger, #e5484d)' }
+}
+
+function AgentBlock({ store }) {
+  const rows = agentRowsOf(store)
+  if (rows.length === 0) return null
+  return jsxs('div', {
+    'data-trajectory-agents': 'true',
+    className: 'mx-1 mb-1 rounded-md border border-(--ui-stroke-secondary) px-1.5 py-1',
+    children: [
+      jsx('div', { className: 'px-0.5 pb-1 text-[0.625rem] text-(--ui-text-tertiary)', children: `${rows.length} subagent${rows.length > 1 ? 's' : ''}` }),
+      ...rows.map(agent => {
+        const mark = agentMark(agent)
+        return jsxs('div', {
+          className: 'flex items-baseline gap-1 text-[0.6875rem]',
+          style: { paddingLeft: `${Math.min(3, Math.max(1, agent.depth)) * 8}px` },
+          children: [
+            jsx('span', { className: 'shrink-0', style: { color: mark.color }, children: mark.glyph }),
+            jsx('span', { className: 'min-w-0 truncate text-(--ui-text-secondary)', title: agent.goal || agent.id, children: agent.goal || agent.id }),
+            jsx('span', { className: 'shrink-0 text-[0.625rem] text-(--ui-text-quaternary)', children: agentMeta(agent) })
+          ]
+        }, agent.id)
+      })
+    ]
+  })
+}
+
 function StreamTail({ stream }) {
   return jsxs('div', {
     'data-trajectory-stream': 'true',
@@ -743,6 +893,7 @@ function StreamTail({ stream }) {
 function TrajectoryPanel() {
   const state = useValue($state)
   const stream = useValue($stream)
+  const agents = useValue($agents)
   const sessionId = useValue(host.state.focusedSessionId)
   const profile = useValue(host.state.focusedSessionProfile)
   const scrollRef = useRef(null)
@@ -803,6 +954,7 @@ function TrajectoryPanel() {
               jsx('div', { className: 'text-[0.6875rem] text-(--ui-text-tertiary)', children: 'Send a message to start the ledger.' })
             ] })
         : jsx('div', { className: 'px-1 pt-1', children: entries.map((entry, index) => jsx(EntryRow, { entry, cost: stepCost(entries, index) }, entry.key)) }),
+    AgentBlock({ store: agents }),
     stream.text || stream.reasoning
       ? StreamTail({ stream })
       : null,
@@ -829,6 +981,11 @@ export default {
     ctx.onEvent('tool.progress', applyToolProgress)
     ctx.onEvent('message.delta', applyStreamDelta('text'))
     ctx.onEvent('reasoning.delta', applyStreamDelta('reasoning'))
+    ctx.onEvent('subagent.start', applySubagentSpawn)
+    ctx.onEvent('subagent.spawn_requested', applySubagentSpawn)
+    ctx.onEvent('subagent.tool', applySubagentTool)
+    ctx.onEvent('subagent.progress', applySubagentTool)
+    ctx.onEvent('subagent.complete', applySubagentComplete)
     ctx.onEvent('message.complete', event => {
       const sessionId = event?.session_id
       const profile = event?.profile

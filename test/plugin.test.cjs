@@ -561,5 +561,47 @@ const history = {
   assert.equal(streaming.sandbox.snapshotStream().text, '', 'message.complete drops the tail: history owns the row now')
   assert.equal(findNode(streaming.sandbox.TrajectoryPanel(), 'data-trajectory-stream'), null, 'no tail is rendered between turns')
 
-  console.log('PASS trajectory: history mapping, tool merge, duplicate complete, orphan complete, refresh callback, session race, degraded host, live progress, live stream')
+  // ── subagents ───────────────────────────────────────────────────────────
+  const subs = load({ 'session.history': async () => ({ count: 0, messages: [] }) })
+  await subs.sandbox.loadTrajectory('runtime-1', 'tech')
+  const subEvent = (type, payload) => subs.listeners.get(type)[0]({ session_id: 'runtime-1', profile: 'tech', payload })
+  assert.equal(subs.sandbox.agentRowsOf(subs.sandbox.snapshotAgents()).length, 0, 'no subagents before any event')
+
+  subEvent('subagent.start', { subagent_id: 'a1', goal: 'audit the plugin', model: 'qwen3.8-max', depth: 1, task_index: 0, task_count: 2 })
+  subEvent('subagent.spawn_requested', { subagent_id: 'a2', goal: 'draft the readme', model: 'qwen3.8-max', depth: 2, task_index: 1, task_count: 2 })
+  subEvent('subagent.tool', { subagent_id: 'a1', tool_name: 'read_file', tool_count: 3 })
+  const children = subs.sandbox.agentRowsOf(subs.sandbox.snapshotAgents())
+  assert.equal(children.length, 2)
+  assert.equal(children[0].goal, 'audit the plugin')
+  assert.equal(children[0].status, 'running')
+  assert.equal(children[0].toolName, 'read_file', 'the child tool name lands on its own row')
+  assert.equal(children[0].toolCount, 3)
+  assert.equal(children[1].taskIndex, 1, 'rows follow the task index, not arrival order')
+  assert.equal(children[1].depth, 2, 'depth survives for indentation')
+
+  subEvent('subagent.tool', { subagent_id: 'a1', tool_name: 'grep' })
+  assert.equal(subs.sandbox.snapshotAgents().a1.toolCount, 4, 'a tool event without a count still counts')
+
+  subEvent('subagent.complete', { subagent_id: 'a1', status: 'complete', duration_seconds: 42.5, output_tokens: 900 })
+  const finished = subs.sandbox.agentRowsOf(subs.sandbox.snapshotAgents())[0]
+  assert.equal(finished.status, 'complete')
+  assert.equal(finished.durationS, 42.5)
+  assert.equal(finished.outputTokens, 900)
+
+  subs.listeners.get('subagent.start')[0]({ session_id: 'another-session', payload: { subagent_id: 'x1', goal: 'not mine' } })
+  assert.equal(subs.sandbox.snapshotAgents().x1, undefined, 'another session does not add rows here')
+  assert.equal(subs.sandbox.snapshotEntries().length, 0, 'subagents never become timeline entries')
+
+  for (let index = 0; index < 25; index += 1) subEvent('subagent.start', { subagent_id: 'cap-' + index, goal: 'g', task_index: index })
+  assert.equal(Object.keys(subs.sandbox.snapshotAgents()).length, 20, 'the block is capped')
+  assert.equal(subs.sandbox.snapshotAgents()['cap-0'], undefined, 'the oldest row is the one dropped')
+
+  subs.listeners.get('message.start')[0]({ session_id: 'runtime-1', profile: 'tech' })
+  assert.equal(subs.sandbox.agentRowsOf(subs.sandbox.snapshotAgents()).length, 0, 'a new turn clears finished and stale children')
+
+  subEvent('subagent.start', { subagent_id: 'a9', goal: 'visible again', task_index: 0 })
+  const block = findNode(subs.sandbox.TrajectoryPanel(), 'data-trajectory-agents')
+  assert.ok(block, 'the panel renders a subagent block while children run')
+
+  console.log('PASS trajectory: history mapping, tool merge, duplicate complete, orphan complete, refresh callback, session race, degraded host, live progress, live stream, subagents')
 })().catch(error => { console.error(error); process.exitCode = 1 })

@@ -1,0 +1,14 @@
+name: hermes-trajectory
+label: Trajectory
+version: 1.0.0
+author: beeeeeeef
+homepage: https://github.com/beeeeeeef/hermes-trajectory
+description: >
+  A read-only chronological ledger of the current chat: user messages, assistant
+  replies and tool calls, with live tool arguments, result text and duration.
+  Entries stay in memory, capped at the latest 100 per session; historical tool
+  rows say that output was not stored instead of inventing one. A live tool is
+  marked failed only when the gateway reports is_error.
+  Desktop-only (plugin.js); no agent tools, hooks or env vars.
+tags: [desktop, timeline, tools, observability]
+requires_hermes: ">=0.22.3"

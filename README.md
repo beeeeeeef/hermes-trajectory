@@ -28,9 +28,13 @@ It does **not** write files, make network requests, read a database, or store cr
 - The plugin shows content after it is available in `session.history`; it does not treat an empty `message.start` payload as the user's prompt.
 - There is no cross-device or complete durable-event replay.
 
+## Requirements
+
+Hermes Desktop **0.22.3 or newer**. Earlier releases either lack the canonical `tool.complete` payload (`tool_id`, `is_error`, bounded result) or, in the case of 0.22.2, the `session.history` implementation, so live tool rows cannot be built.
+
 ## Tests
 
-The plugin has no build step. The mock test loads `plugin.js` in a Node VM with a fake Hermes SDK:
+The plugin has no build step. The mock test loads `desktop/plugin.js` in a Node VM with a fake Hermes SDK:
 
 ```sh
 node test/plugin.test.cjs
@@ -38,7 +42,7 @@ node test/plugin.test.cjs
 
 ## Install (local, before catalog publication)
 
-Copy `plugin.js` to:
+Copy `desktop/plugin.js` to:
 
 ```
 <HERMES_HOME>/desktop-plugins/hermes-trajectory/plugin.js

@@ -28,9 +28,13 @@
 - 插件只在内容进入 `session.history` 后显示；它不会把空的 `message.start` 载荷当作你的提问。
 - 不支持跨设备同步，也不支持完整的持久化事件回放。
 
+## 版本要求
+
+Hermes Desktop **0.22.3 或更高**。更早的版本要么没有规范的 `tool.complete` 载荷（`tool_id`、`is_error`、截断后的 result），要么（0.22.2）缺少 `session.history` 实现，因此无法构建实时工具行。
+
 ## 测试
 
-插件没有构建步骤。测试用 Node VM 和伪造的 Hermes SDK 加载 `plugin.js`：
+插件没有构建步骤。测试用 Node VM 和伪造的 Hermes SDK 加载 `desktop/plugin.js`：
 
 ```sh
 node test/plugin.test.cjs
@@ -38,7 +42,7 @@ node test/plugin.test.cjs
 
 ## 安装（本地，目录发布前）
 
-把 `plugin.js` 复制到：
+把 `desktop/plugin.js` 复制到：
 
 ```
 <HERMES_HOME>/desktop-plugins/hermes-trajectory/plugin.js

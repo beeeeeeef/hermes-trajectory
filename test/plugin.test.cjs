@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const vm = require('node:vm')
 const path = require('node:path')
 
-const pluginPath = path.join(__dirname, '..', 'plugin.js')
+const pluginPath = path.join(__dirname, '..', 'desktop', 'plugin.js')
 const source = fs.readFileSync(pluginPath, 'utf8')
 
 function atom(value) {

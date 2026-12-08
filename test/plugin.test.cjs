@@ -376,8 +376,8 @@ const history = {
   listeners.get('message.start')[0]({ session_id: 'runtime-1' })
   assert.equal(sandbox.snapshotActivity(), 'generating')
 
-  // Placement repair runs once, so a stranded pane returns but a deliberate
-  // close is not undone on every reload.
+  // A stranded pane returns on load, and the plugin remembers nothing between
+  // loads: storage is provided here only to prove it stays untouched.
   const repairCalls = []
   const repairStore = new Map()
   const repairCtx = {
@@ -391,9 +391,10 @@ const history = {
   }
   sandbox.host.undismissPane = paneId => { repairCalls.push(paneId) }
   sandbox.plugin.register(repairCtx)
-  assert.deepEqual(repairCalls, ['hermes-trajectory:panel'], 'first load must clear the remembered close')
+  assert.deepEqual(repairCalls, ['hermes-trajectory:panel'], 'a dismissed pane must come back on load')
   sandbox.plugin.register(repairCtx)
-  assert.equal(repairCalls.length, 1, 'the repair must not run again on later reloads')
+  assert.equal(repairCalls.length, 2, 'every load clears the dismissal: the plugin keeps no state')
+  assert.equal(repairStore.size, 0, 'the plugin writes nothing to plugin storage')
   assert.equal(sandbox.snapshotEntries().length, beforeStart, 'message.start must not invent a user row')
 
   // Degraded-host matrix: older desktops lack storage/undismissPane or send a

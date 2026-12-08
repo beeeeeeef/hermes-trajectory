@@ -690,16 +690,14 @@ export default {
       render: () => jsx(TrajectoryPanel, {})
     })
 
-    // One-time placement repair: a pane that was once closed keeps a dismissal
-    // record across restarts, so this plugin would load yet never appear. Clear
-    // it once and remember, so a later deliberate close still survives.
+    // Placement repair: a pane that was once closed keeps a dismissal record
+    // across restarts, so this plugin would load yet never appear. Clear it on
+    // every load instead of remembering a flag — this plugin keeps no state of
+    // its own, on disk or elsewhere.
     try {
-      if (ctx.storage?.get?.('placementRepaired.v1') !== true) {
-        if (typeof host.undismissPane === 'function') host.undismissPane(`${ID}:panel`)
-        ctx.storage?.set?.('placementRepaired.v1', true)
-      }
+      if (typeof host.undismissPane === 'function') host.undismissPane(`${ID}:panel`)
     } catch {
-      // Older desktops without storage/undismissPane: leave the layout alone.
+      // Older desktops without undismissPane: leave the layout alone.
     }
   }
 }

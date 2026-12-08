@@ -32,6 +32,16 @@ function isSystemNotice(text) {
 const $state = atom({ sessionId: null, profile: null, entries: [], notice: '', loading: false, activity: 'idle' })
 // Captured before the pane mounts, or while another pane is active. Memory only.
 const $liveTools = atom({})
+// Text for the turn in progress. It is deliberately not an entry: the real row
+// arrives from history keyed by a row id this plugin cannot predict, so a
+// synthetic row would duplicate it. The buffer is plain memory, flushed at most
+// once per animation frame — a store write per delta would re-render and
+// re-anchor the scroll on every token.
+const EMPTY_STREAM = { text: '', reasoning: '' }
+const MAX_STREAM_CHARS = 20000
+const $stream = atom(EMPTY_STREAM)
+let streamBuffer = EMPTY_STREAM
+let streamFrame = 0
 const MAX_BUFFERED_TOOLS = 200
 let historyRequestGeneration = 0
 
@@ -164,6 +174,7 @@ async function loadTrajectory(sessionId, profile, options = {}) {
     loading: true,
     activity: previous.activity ?? 'idle'
   })
+  if (!sameSession) resetStream()
   try {
     const result = await request('session.history', { session_id: sessionId, profile })
     const rows = Array.isArray(result?.messages) ? result.messages : []
@@ -210,12 +221,14 @@ function matchesSession(sessionId, profile) {
 function applyMessageStart(event) {
   const sessionId = event?.session_id
   if (!matchesSession(sessionId, event?.profile)) return
+  resetStream()
   $state.set({ ...$state.get(), activity: 'generating' })
 }
 
 function applyMessageComplete(event) {
   const sessionId = event?.session_id
   if (!matchesSession(sessionId, event?.profile)) return
+  resetStream()
   $state.set({ ...$state.get(), activity: 'idle' })
 }
 
@@ -326,6 +339,55 @@ function applyToolProgress(event) {
       ? current.entries.map(item => (item.key === key ? entry : item))
       : mergeEntries(current.entries, [entry])
   })
+}
+
+function truncateStream(text) {
+  return text.length > MAX_STREAM_CHARS ? text.slice(-MAX_STREAM_CHARS) : text
+}
+
+function flushStream() {
+  streamFrame = 0
+  const current = $stream.get()
+  if (current.text === streamBuffer.text && current.reasoning === streamBuffer.reasoning) return
+  $stream.set({ text: streamBuffer.text, reasoning: streamBuffer.reasoning })
+}
+
+function scheduleStreamFlush() {
+  if (streamFrame) return
+  if (typeof requestAnimationFrame !== 'function') {
+    flushStream()
+    return
+  }
+  streamFrame = requestAnimationFrame(flushStream)
+}
+
+function resetStream() {
+  if (streamFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(streamFrame)
+  streamFrame = 0
+  if (streamBuffer.text !== '' || streamBuffer.reasoning !== '') streamBuffer = EMPTY_STREAM
+  const current = $stream.get()
+  if (current.text !== '' || current.reasoning !== '') $stream.set(EMPTY_STREAM)
+}
+
+/**
+ * `message.delta` carries the reply, `reasoning.delta` the thinking. Neither
+ * carries a message id, so a delta is appended to the turn buffer instead of
+ * being matched to a row. The gateway sends nothing at all for reasoning unless
+ * the session's show-reasoning display flag is on.
+ */
+function applyStreamDelta(kind) {
+  return event => {
+    const sessionId = event?.session_id
+    if (!sessionId || !matchesSession(sessionId, event?.profile)) return
+    const text = event?.payload?.text
+    if (typeof text !== 'string' || text === '') return
+    streamBuffer = { ...streamBuffer, [kind]: truncateStream(streamBuffer[kind] + text) }
+    scheduleStreamFlush()
+  }
+}
+
+function snapshotStream() {
+  return $stream.get()
 }
 
 function snapshotEntries() {
@@ -650,8 +712,24 @@ function EntryRow({ entry, gapS }) {
   })
 }
 
+function StreamTail({ stream }) {
+  return jsxs('div', {
+    'data-trajectory-stream': 'true',
+    className: 'mx-1 mb-1 rounded-md border border-dashed border-(--ui-stroke-secondary) px-2 py-1.5',
+    children: [
+      stream.reasoning
+        ? jsx('div', { className: 'mb-1 whitespace-pre-wrap break-words text-[0.6875rem] italic text-(--ui-text-tertiary)', children: stream.reasoning })
+        : null,
+      stream.text
+        ? jsx('div', { className: 'whitespace-pre-wrap break-words text-[0.75rem] text-(--ui-text-primary)', children: stream.text })
+        : null
+    ]
+  })
+}
+
 function TrajectoryPanel() {
   const state = useValue($state)
+  const stream = useValue($stream)
   const sessionId = useValue(host.state.focusedSessionId)
   const profile = useValue(host.state.focusedSessionProfile)
   const scrollRef = useRef(null)
@@ -666,7 +744,7 @@ function TrajectoryPanel() {
   useEffect(() => {
     const element = scrollRef.current
     if (element && stickToBottom.current) element.scrollTop = element.scrollHeight
-  }, [entries, sessionId, state.loading])
+  }, [entries, sessionId, state.loading, stream.text.length, stream.reasoning.length])
 
   if (!sessionId) {
     return jsxs('div', { className: 'flex h-full flex-col items-center justify-center gap-2 bg-(--ui-surface-background) px-4 text-center', children: [
@@ -712,6 +790,9 @@ function TrajectoryPanel() {
               jsx('div', { className: 'text-[0.6875rem] text-(--ui-text-tertiary)', children: 'Send a message to start the ledger.' })
             ] })
         : jsx('div', { className: 'px-1 pt-1', children: entries.map((entry, index) => jsx(EntryRow, { entry, gapS: gapBefore(entries, index) }, entry.key)) }),
+    stream.text || stream.reasoning
+      ? StreamTail({ stream })
+      : null,
     state.activity === 'generating'
       ? jsx('div', { className: 'px-2 py-1 text-[0.6875rem] text-(--ui-accent)', children: 'Assistant is responding…' })
       : null,
@@ -733,6 +814,8 @@ export default {
     ctx.onEvent('tool.start', applyToolStart)
     ctx.onEvent('tool.complete', applyToolComplete)
     ctx.onEvent('tool.progress', applyToolProgress)
+    ctx.onEvent('message.delta', applyStreamDelta('text'))
+    ctx.onEvent('reasoning.delta', applyStreamDelta('reasoning'))
     ctx.onEvent('message.complete', event => {
       const sessionId = event?.session_id
       const profile = event?.profile

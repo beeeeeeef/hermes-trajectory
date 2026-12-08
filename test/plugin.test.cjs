@@ -15,6 +15,8 @@ function load(requests, options = {}) {
   const disposers = []
   const created = []
   const listeners = new Map()
+  const frames = new Map()
+  let frameId = 0
   const sandbox = {
     atom,
     host: {
@@ -36,8 +38,12 @@ function load(requests, options = {}) {
     useRef: initial => ({ current: initial }),
     useEffect: () => {},
     useLayoutEffect: () => {},
-    requestAnimationFrame: () => 0,
-    cancelAnimationFrame: () => {},
+    requestAnimationFrame: callback => {
+      frameId += 1
+      frames.set(frameId, callback)
+      return frameId
+    },
+    cancelAnimationFrame: id => { frames.delete(id) },
     setTimeout: () => 0,
     clearTimeout: () => {},
     setInterval: () => 0,
@@ -76,7 +82,12 @@ function load(requests, options = {}) {
     ...(options.ctx ?? {})
   }
   sandbox.plugin.register(ctx)
-  return { sandbox, calls, created, listeners }
+  const flushFrames = () => {
+    const pending = [...frames.values()]
+    frames.clear()
+    pending.forEach(callback => callback(Date.now()))
+  }
+  return { sandbox, calls, created, listeners, frames, flushFrames }
 }
 
 const history = {
@@ -494,5 +505,51 @@ const history = {
   assert.equal(mergedProgress.origin, 'live')
   assert.equal(mergedProgress.progress.percent, 25, 'a history refresh keeps the live progress it cannot see')
 
-  console.log('PASS trajectory: history mapping, tool merge, duplicate complete, orphan complete, refresh callback, session race, degraded host, live progress')
+  // ── live streaming text (message.delta / reasoning.delta) ────────────────
+  const findNode = (node, key) => {
+    if (node === null || typeof node !== 'object') return null
+    if (node.props && node.props[key] !== undefined) return node
+    const children = node.props?.children
+    const list = Array.isArray(children) ? children : children === undefined ? [] : [children]
+    for (const child of list) {
+      const hit = findNode(child, key)
+      if (hit) return hit
+    }
+    return null
+  }
+
+  const streaming = load({ 'session.history': async () => ({ count: 0, messages: [] }) })
+  await streaming.sandbox.loadTrajectory('runtime-1', 'tech')
+  const delta = text => ({ session_id: 'runtime-1', profile: 'tech', payload: { text } })
+  const messageDelta = streaming.listeners.get('message.delta')[0]
+  const reasoningDelta = streaming.listeners.get('reasoning.delta')[0]
+  messageDelta(delta('Hel'))
+  messageDelta(delta('lo'))
+  reasoningDelta(delta('weighing it'))
+  assert.equal(streaming.frames.size, 1, 'many deltas coalesce into a single animation frame')
+  assert.equal(streaming.sandbox.snapshotStream().text, '', 'nothing reaches the store before the frame runs')
+  streaming.flushFrames()
+  assert.equal(streaming.sandbox.snapshotStream().text, 'Hello')
+  assert.equal(streaming.sandbox.snapshotStream().reasoning, 'weighing it', 'thinking and reply stream separately')
+  assert.equal(streaming.frames.size, 0, 'the frame is not re-scheduled by the flush')
+  messageDelta(delta('!'))
+  streaming.flushFrames()
+  assert.equal(streaming.sandbox.snapshotStream().text, 'Hello!')
+
+  const tail = findNode(streaming.sandbox.TrajectoryPanel(), 'data-trajectory-stream')
+  assert.ok(tail, 'the panel renders the streaming tail while a turn runs')
+
+  messageDelta({ session_id: 'runtime-1', profile: 'other-profile', payload: { text: 'secret' } })
+  streaming.flushFrames()
+  assert.equal(streaming.sandbox.snapshotStream().text, 'Hello!', 'another profile does not stream into this pane')
+
+  streaming.listeners.get('message.start')[0]({ session_id: 'runtime-1', profile: 'tech' })
+  assert.equal(streaming.sandbox.snapshotStream().text, '', 'a new turn clears the tail')
+  messageDelta(delta('Bye'))
+  streaming.flushFrames()
+  streaming.listeners.get('message.complete')[0]({ session_id: 'runtime-1', profile: 'tech' })
+  assert.equal(streaming.sandbox.snapshotStream().text, '', 'message.complete drops the tail: history owns the row now')
+  assert.equal(findNode(streaming.sandbox.TrajectoryPanel(), 'data-trajectory-stream'), null, 'no tail is rendered between turns')
+
+  console.log('PASS trajectory: history mapping, tool merge, duplicate complete, orphan complete, refresh callback, session race, degraded host, live progress, live stream')
 })().catch(error => { console.error(error); process.exitCode = 1 })

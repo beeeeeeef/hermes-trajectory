@@ -7,7 +7,7 @@ A read-only Hermes Desktop plugin that shows one chat as a chronological ledger 
 ## What it shows
 
 - **History** — user and assistant text from `session.history`, including the tool calls recorded there.
-- **Live detail** — while the plugin is running, `tool.start` / `tool.complete` supply tool arguments, result text, and duration.
+- **Live detail** — while the plugin is running, `tool.start` / `tool.complete` supply tool arguments, result text, and duration. When the gateway sends `tool.progress`, the running row also shows the progress message and a percentage or `3/12` count.
 - **Honest gaps** — a tool row from history has no result or duration in Hermes's display history. It says so instead of showing an empty or fabricated output.
 
 ## Data and privacy
@@ -16,6 +16,7 @@ A read-only Hermes Desktop plugin that shows one chat as a chronological ledger 
 |---|---|
 | `session.history` | messages and historical tool-call metadata |
 | `tool.start` / `tool.complete` | live tool arguments, results, durations |
+| `tool.progress` | live progress on a running tool row (MCP progress notifications) |
 | `message.start` / `message.complete` | turn activity and a history refresh trigger |
 
 It does **not** write files, make network requests, read a database, or store credentials. Entries stay in memory, capped at the latest 100 per session.
@@ -25,6 +26,7 @@ It does **not** write files, make network requests, read a database, or store cr
 - Historical tool output cannot be recovered by this plugin. Only calls observed while it runs carry a result.
 - A live tool is marked **failed** when the gateway reports `is_error: true` on `tool.complete`. Result text that merely looks like an error is not classified. Historical tool rows usually carry no result or error flag, so they cannot be marked failed.
 - Tool results are capped in memory (2,000 characters) and are lost when the plugin reloads.
+- `tool.progress` only arrives for tools that report progress — mainly MCP calls — and only while the user's tool-progress display setting is on. A row without progress just says `Running…`. Desktop never sends `tool.generating` in a form this plugin can attach to a row (its payload carries only a tool name, no call id).
 - The plugin shows content after it is available in `session.history`; it does not treat an empty `message.start` payload as the user's prompt.
 - There is no cross-device or complete durable-event replay.
 

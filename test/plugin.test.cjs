@@ -432,5 +432,67 @@ const history = {
   assert.equal(await idle.sandbox.loadTrajectory(null, 'tech'), false, 'an empty session id skips the request')
   assert.equal(idle.calls.length, 0)
 
-  console.log('PASS trajectory: history mapping, tool merge, duplicate complete, orphan complete, refresh callback, session race, degraded host')
+  // ── live progress on a running tool row ──────────────────────────────────
+  const progress = load({ 'session.history': async () => ({ count: 0, messages: [] }) })
+  await progress.sandbox.loadTrajectory('runtime-1', 'tech')
+  progress.sandbox.applyToolStart({
+    session_id: 'runtime-1',
+    profile: 'tech',
+    payload: { tool_id: 'call_progress', name: 'mcp__slow', args: { url: 'x' } }
+  })
+  progress.sandbox.applyToolProgress({
+    session_id: 'runtime-1',
+    profile: 'tech',
+    payload: { tool_id: 'call_progress', name: 'mcp__slow', progress: 3, total: 12, percent: null, message: 'Downloading' }
+  })
+  const running = progress.sandbox.snapshotEntries().find(entry => entry.key === 'tool:call_progress')
+  assert.equal(running.status, 'running')
+  assert.equal(running.progress.done, 3)
+  assert.equal(running.progress.total, 12)
+  assert.equal(running.progress.percent, 25, 'a missing percent is derived from progress/total')
+  assert.match(progress.sandbox.statusTextOf(running), /Downloading/, 'the running row shows the progress message')
+  assert.match(progress.sandbox.statusTextOf(running), /25%/, 'the running row shows the derived share')
+
+  const beforeUnknown = progress.sandbox.snapshotEntries().length
+  progress.sandbox.applyToolProgress({
+    session_id: 'runtime-1',
+    profile: 'tech',
+    payload: { tool_id: 'call_never_started', name: 'mcp__slow', progress: 1, total: 2 }
+  })
+  assert.equal(progress.sandbox.snapshotEntries().length, beforeUnknown, 'progress for an unknown tool must not invent a row')
+  progress.sandbox.applyToolProgress({ session_id: 'runtime-1', profile: 'tech', payload: { tool_id: '', progress: 1 } })
+  assert.equal(progress.sandbox.snapshotEntries().length, beforeUnknown, 'an empty tool_id is ignored')
+
+  progress.sandbox.applyToolComplete({
+    session_id: 'runtime-1',
+    profile: 'tech',
+    payload: { tool_id: 'call_progress', name: 'mcp__slow', duration_s: 1.5, result: 'ok' }
+  })
+  const settled = progress.sandbox.snapshotEntries().find(entry => entry.key === 'tool:call_progress')
+  assert.equal(settled.status, 'done')
+  assert.equal(settled.progress, null, 'progress is dropped once the tool finishes')
+  assert.doesNotMatch(progress.sandbox.statusTextOf(settled), /Downloading/, 'a finished row shows its result, not stale progress')
+
+  const merging = load({
+    'session.history': async () => ({
+      count: 1,
+      messages: [{ role: 'tool', tool_call_id: 'call_merge', name: 'mcp__slow', timestamp: 1793525400, content: '' }]
+    })
+  })
+  merging.sandbox.applyToolStart({
+    session_id: 'runtime-1',
+    profile: 'tech',
+    payload: { tool_id: 'call_merge', name: 'mcp__slow', args: { url: 'x' } }
+  })
+  merging.sandbox.applyToolProgress({
+    session_id: 'runtime-1',
+    profile: 'tech',
+    payload: { tool_id: 'call_merge', name: 'mcp__slow', progress: 1, total: 4, message: 'Fetching' }
+  })
+  await merging.sandbox.loadTrajectory('runtime-1', 'tech')
+  const mergedProgress = merging.sandbox.snapshotEntries().find(entry => entry.key === 'tool:call_merge')
+  assert.equal(mergedProgress.origin, 'live')
+  assert.equal(mergedProgress.progress.percent, 25, 'a history refresh keeps the live progress it cannot see')
+
+  console.log('PASS trajectory: history mapping, tool merge, duplicate complete, orphan complete, refresh callback, session race, degraded host, live progress')
 })().catch(error => { console.error(error); process.exitCode = 1 })

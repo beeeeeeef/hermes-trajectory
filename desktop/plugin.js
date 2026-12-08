@@ -77,7 +77,17 @@ function fromHistoryRow(row, index) {
 
 function statusText(entry) {
   if (entry.kind === 'tool') {
-    if (entry.status === 'running') return 'Running…'
+    if (entry.status === 'running') {
+      const progress = entry.progress
+      if (progress) {
+        const share = typeof progress.percent === 'number'
+          ? `${progress.percent}%`
+          : progress.total ? `${progress.done}/${progress.total}` : ''
+        const parts = [progress.message, share].filter(Boolean)
+        if (parts.length > 0) return parts.join(' · ')
+      }
+      return 'Running…'
+    }
     if (entry.resultAvailable) return entry.result ? clip(entry.result, 300) : '(empty output)'
     return 'Historical output not available'
   }
@@ -102,6 +112,7 @@ function mergeEntries(existing, incoming) {
         failure: previous.failure === true || entry.failure === true,
         durationS: previous.durationS ?? entry.durationS,
         status: previous.status ?? entry.status,
+        progress: previous.progress ?? entry.progress,
         origin: 'live'
       })
       continue
@@ -230,7 +241,8 @@ function applyToolStart(event) {
     durationS: null,
     at: Date.now(),
     origin: 'live',
-    status: 'running'
+    status: 'running',
+    progress: null
   }
   rememberLiveTool(sessionId, profile, entry)
   if (!sameSession) return
@@ -264,11 +276,56 @@ function applyToolComplete(event) {
       : null,
     at: previous?.at ?? Date.now(),
     origin: 'live',
-    status: 'done'
+    status: 'done',
+    progress: null
   }
   rememberLiveTool(sessionId, profile, entry)
   if (!sameSession) return
   $state.set({ ...current, entries: mergeEntries(current.entries, [entry]) })
+}
+
+/**
+ * Live progress for a running tool (`tool.progress`). Only MCP-style tools report
+ * it, and the gateway emits nothing at all unless the user's tool-progress
+ * display setting is on, so most rows never receive one. This never creates a
+ * row: the tool.start payload owns the id, and an unknown or empty id would only
+ * invent an orphan that history can never reconcile.
+ */
+function applyToolProgress(event) {
+  const payload = event?.payload
+  const sessionId = event?.session_id
+  if (!payload?.tool_id || !sessionId) return
+  const profile = event?.profile ?? $state.get().profile
+  const key = `tool:${payload.tool_id}`
+  const current = $state.get()
+  const sameSession = matchesSession(sessionId, profile)
+  const buffered = liveToolsFor(sessionId, profile)
+  const target = (sameSession ? current.entries : buffered).find(entry => entry.key === key)
+    ?? buffered.find(entry => entry.key === key)
+  if (target === undefined) return
+  const done = Number.isFinite(payload.progress) ? payload.progress : null
+  const total = Number.isFinite(payload.total) ? payload.total : null
+  const entry = {
+    ...target,
+    status: target.status === 'done' ? 'done' : 'running',
+    progress: {
+      done,
+      total,
+      percent: Number.isFinite(payload.percent)
+        ? payload.percent
+        : done !== null && total ? Math.round((done / total) * 100) : null,
+      message: typeof payload.message === 'string' ? payload.message.trim() : ''
+    }
+  }
+  rememberLiveTool(sessionId, profile, entry)
+  if (!sameSession) return
+  const replace = current.entries.some(item => item.key === key)
+  $state.set({
+    ...current,
+    entries: replace
+      ? current.entries.map(item => (item.key === key ? entry : item))
+      : mergeEntries(current.entries, [entry])
+  })
 }
 
 function snapshotEntries() {
@@ -675,6 +732,7 @@ export default {
     ctx.onEvent('message.start', applyMessageStart)
     ctx.onEvent('tool.start', applyToolStart)
     ctx.onEvent('tool.complete', applyToolComplete)
+    ctx.onEvent('tool.progress', applyToolProgress)
     ctx.onEvent('message.complete', event => {
       const sessionId = event?.session_id
       const profile = event?.profile

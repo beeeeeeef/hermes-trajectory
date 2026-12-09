@@ -7,7 +7,7 @@ title: Trajectory
 repo: https://github.com/beeeeeeef/hermes-trajectory
 sha: "4f0e6554fdc7b4ab73d5f61a7c32698fc73312d9"
 subdir: ""
-description: A read-only ledger of the current chat: every message and tool call, with live arguments, result text and duration.
+description: "A read-only ledger of the current chat: every message and tool call, with live arguments, result text and duration."
 maintainer: beeeeeeef
 tier: community
 category: desktop

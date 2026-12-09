@@ -1072,17 +1072,11 @@ function TrajectoryPanel() {
   }
 
   const toolCount = entries.filter(entry => entry.kind === 'tool').length
+  const pinned = [ApprovalBanner({ rows: approvals }), PlanBlock({ items: todos })].filter(Boolean)
   return jsxs('div', {
-    ref: scrollRef,
-    'data-trajectory-scroll': 'true',
-    style: { overflowAnchor: 'none' },
-    className: 'flex h-full flex-col overflow-auto bg-(--ui-surface-background) text-(--ui-text-primary)',
-    onScroll: event => {
-      const element = event.currentTarget
-      stickToBottom.current = isNearBottom(element.scrollTop, element.scrollHeight, element.clientHeight)
-    },
+    className: 'flex h-full flex-col bg-(--ui-surface-background) text-(--ui-text-primary)',
     children: [
-    jsxs('div', { className: 'sticky top-0 z-10 shrink-0 bg-(--ui-surface-background)', children: [
+    jsxs('div', { className: 'shrink-0', children: [
       jsxs('div', { className: 'flex items-center gap-2 border-b border-(--ui-stroke-secondary) px-2 py-1.5', children: [
         jsx('div', { className: 'text-sm font-semibold', children: 'Trajectory' }),
         jsxs('div', { className: 'flex items-baseline gap-2 text-[0.6875rem] tabular-nums text-(--ui-text-tertiary)', children: [
@@ -1098,8 +1092,17 @@ function TrajectoryPanel() {
         })
       ] })
     ] }),
-    ApprovalBanner({ rows: approvals }),
-    PlanBlock({ items: todos }),
+    jsxs('div', { className: 'relative min-h-0 flex-1', children: [
+    jsxs('div', {
+      ref: scrollRef,
+      'data-trajectory-scroll': 'true',
+      style: { overflowAnchor: 'none' },
+      className: 'h-full overflow-auto',
+      onScroll: event => {
+        const element = event.currentTarget
+        stickToBottom.current = isNearBottom(element.scrollTop, element.scrollHeight, element.clientHeight)
+      },
+      children: [
     state.loading && entries.length === 0
       ? jsx('div', { className: 'px-2 py-2 text-[0.75rem] text-(--ui-text-tertiary)', children: 'Reading session history…' })
       : entries.length === 0
@@ -1123,6 +1126,14 @@ function TrajectoryPanel() {
     entries.length > 0
       ? jsx('div', { className: 'border-t border-(--ui-stroke-secondary) px-2 py-2 text-[0.6875rem] text-(--ui-text-tertiary)', children: 'Tool output is memory-only; history keeps arguments, not outputs.' })
       : null
+    ] }),
+    pinned.length > 0
+      ? jsx('div', { className: 'pointer-events-none absolute inset-x-0 top-0 z-10', children: jsx('div', {
+        className: 'pointer-events-auto flex flex-col gap-1 border-b border-(--ui-stroke-secondary) bg-(--ui-surface-background) px-1 pb-1 pt-1 shadow-[0_1px_2px_rgba(0,0,0,0.08)]',
+        children: pinned
+      }) })
+      : null
+    ] })
   ] })
 }
 

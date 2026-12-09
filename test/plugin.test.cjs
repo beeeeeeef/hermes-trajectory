@@ -624,6 +624,11 @@ const history = {
     'the poll asks for this session'
   )
   assert.ok(findNode(gate.sandbox.TrajectoryPanel(), 'data-trajectory-approval'), 'a pending approval is visible without opening anything')
+  assert.equal(
+    findNode(findNode(gate.sandbox.TrajectoryPanel(), 'data-trajectory-scroll'), 'data-trajectory-approval'),
+    null,
+    'the banner floats above the scroller instead of scrolling away'
+  )
 
   pending = { approvals: [] }
   await gate.sandbox.pollApprovals()
@@ -662,6 +667,11 @@ const history = {
   assert.equal(planned.map(row => row.id).join(','), '1,2,3', 'only well-formed rows survive')
   assert.equal(planned[1].status, 'in_progress')
   assert.ok(findNode(plan.sandbox.TrajectoryPanel(), 'data-trajectory-plan'), 'the plan is visible while a turn runs')
+  assert.equal(
+    findNode(findNode(plan.sandbox.TrajectoryPanel(), 'data-trajectory-scroll'), 'data-trajectory-plan'),
+    null,
+    'the plan is pinned above the scroller, so it neither scrolls away nor pushes entries'
+  )
 
   pushTodo({ revision: 2, todos: [{ id: '9', content: 'older', status: 'pending' }] })
   assert.equal(plan.sandbox.snapshotTodos().length, 3, 'an older revision never overwrites a newer one')

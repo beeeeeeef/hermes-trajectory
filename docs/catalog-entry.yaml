@@ -5,7 +5,7 @@
 name: hermes-trajectory
 title: Trajectory
 repo: https://github.com/beeeeeeef/hermes-trajectory
-sha: "PIN_SHA_40_HEX"
+sha: "4f0e6554fdc7b4ab73d5f61a7c32698fc73312d9"
 subdir: ""
 description: A read-only ledger of the current chat: every message and tool call, with live arguments, result text and duration.
 maintainer: beeeeeeef
@@ -14,11 +14,11 @@ category: desktop
 requires_hermes: ">=0.22.3"
 docs_url: https://github.com/beeeeeeef/hermes-trajectory#readme
 version: "1.0.0"
-image: https://raw.githubusercontent.com/beeeeeeef/hermes-trajectory/PIN_SHA_40_HEX/docs/banner.png
+image: https://raw.githubusercontent.com/beeeeeeef/hermes-trajectory/4f0e6554fdc7b4ab73d5f61a7c32698fc73312d9/docs/banner.png
 screenshots:
-  - https://raw.githubusercontent.com/beeeeeeef/hermes-trajectory/PIN_SHA_40_HEX/docs/screenshots/ledger.png
-  - https://raw.githubusercontent.com/beeeeeeef/hermes-trajectory/PIN_SHA_40_HEX/docs/screenshots/tool-detail.png
-  - https://raw.githubusercontent.com/beeeeeeef/hermes-trajectory/PIN_SHA_40_HEX/docs/screenshots/plan.png
+  - https://raw.githubusercontent.com/beeeeeeef/hermes-trajectory/4f0e6554fdc7b4ab73d5f61a7c32698fc73312d9/docs/screenshots/ledger.png
+  - https://raw.githubusercontent.com/beeeeeeef/hermes-trajectory/4f0e6554fdc7b4ab73d5f61a7c32698fc73312d9/docs/screenshots/tool-detail.png
+  - https://raw.githubusercontent.com/beeeeeeef/hermes-trajectory/4f0e6554fdc7b4ab73d5f61a7c32698fc73312d9/docs/screenshots/plan.png
 readme: true
 platforms: []
 known_issues:

@@ -1,0 +1,31 @@
+# Draft catalog entry for hermes-agent/plugin-catalog/hermes-trajectory.yaml
+# Fill `sha` with the pinned commit of the release you submit, then open a PR
+# against NousResearch/hermes-agent. Reviewers replace the sha URLs only by
+# asking for a new pin, so every URL below must point at that same commit.
+name: hermes-trajectory
+title: Trajectory
+repo: https://github.com/beeeeeeef/hermes-trajectory
+sha: "PIN_SHA_40_HEX"
+subdir: ""
+description: A read-only ledger of the current chat: every message and tool call, with live arguments, result text and duration.
+maintainer: beeeeeeef
+tier: community
+category: desktop
+requires_hermes: ">=0.22.3"
+docs_url: https://github.com/beeeeeeef/hermes-trajectory#readme
+version: "1.0.0"
+image: https://raw.githubusercontent.com/beeeeeeef/hermes-trajectory/PIN_SHA_40_HEX/docs/banner.png
+screenshots:
+  - https://raw.githubusercontent.com/beeeeeeef/hermes-trajectory/PIN_SHA_40_HEX/docs/screenshots/ledger.png
+  - https://raw.githubusercontent.com/beeeeeeef/hermes-trajectory/PIN_SHA_40_HEX/docs/screenshots/tool-detail.png
+  - https://raw.githubusercontent.com/beeeeeeef/hermes-trajectory/PIN_SHA_40_HEX/docs/screenshots/plan.png
+readme: true
+platforms: []
+known_issues:
+  - Tool rows from session history carry no output or duration; the row says so instead of guessing.
+  - Entries live in memory only, capped at the latest 100 per session, so a long chat loses its oldest rows.
+capabilities:
+  provides_tools: []
+  provides_hooks: []
+  provides_middleware: []
+  requires_env: []

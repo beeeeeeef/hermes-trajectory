@@ -4,6 +4,18 @@
 
 一个只读的 Hermes Desktop 插件，把一次对话显示成按时间排列的账本：用户消息、助手回复和工具调用。
 
+![Trajectory](docs/banner.png)
+
+## 截图
+
+| 时间线 | 工具详情 |
+|---|---|
+| ![时间线](docs/screenshots/ledger.png) | ![工具详情](docs/screenshots/tool-detail.png) |
+
+| 计划块贴在列表顶端 |
+|---|
+| ![计划块](docs/screenshots/plan.png) |
+
 ## 显示内容
 
 - **历史记录** —— 来自 `session.history` 的用户与助手文本，包括其中记录的工具调用。

@@ -4,6 +4,18 @@ English | [中文](README.zh.md)
 
 A read-only Hermes Desktop plugin that shows one chat as a chronological ledger of user messages, assistant replies, and tool calls.
 
+![Trajectory](docs/banner.png)
+
+## Screenshots
+
+| Ledger | Tool detail |
+|---|---|
+| ![Ledger](docs/screenshots/ledger.png) | ![Tool detail](docs/screenshots/tool-detail.png) |
+
+| Plan pinned above the list |
+|---|
+| ![Plan](docs/screenshots/plan.png) |
+
 ## What it shows
 
 - **History** — user and assistant text from `session.history`, including the tool calls recorded there.

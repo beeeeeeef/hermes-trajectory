@@ -830,6 +830,7 @@ function snapshotAgents() {
 function resetAgents() {
   if (Object.keys($agents.get()).length > 0) $agents.set(EMPTY_AGENTS)
   resetApprovals()
+  resetTodos()
 }
 
 function formatTokens(count) {
@@ -971,11 +972,82 @@ function ApprovalBanner({ rows }) {
   })
 }
 
+const MAX_TODOS = 12
+const EMPTY_TODOS = []
+const TODO_STATUSES = new Set(['pending', 'in_progress', 'completed', 'cancelled'])
+const TODO_MARKS = { completed: '✓', in_progress: '◐', cancelled: '✕', pending: '○' }
+const $todos = atom(EMPTY_TODOS)
+let todoRevision = -1
+
+function applyTodoUpdated(event) {
+  if (!matchesSession(event?.session_id, event?.profile)) return
+  const payload = event?.payload
+  const revision = Number.isFinite(payload?.revision) ? payload.revision : 0
+  if (revision < todoRevision) return
+  todoRevision = revision
+  const rows = Array.isArray(payload?.todos) ? payload.todos : []
+  const items = []
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue
+    const id = String(row.id ?? '').trim()
+    const content = String(row.content ?? '').trim()
+    const status = typeof row.status === 'string' && TODO_STATUSES.has(row.status) ? row.status : ''
+    if (!id || !content || !status) continue
+    const parent = String(row.parent ?? '').trim()
+    items.push({ id, content, status, nested: Boolean(parent) && parent !== id })
+    if (items.length === MAX_TODOS) break
+  }
+  $todos.set(items)
+}
+
+function snapshotTodos() {
+  return $todos.get()
+}
+
+function resetTodos() {
+  todoRevision = -1
+  if ($todos.get().length > 0) $todos.set(EMPTY_TODOS)
+}
+
+function PlanBlock({ items }) {
+  if (!items || items.length === 0) return null
+  const done = items.filter(item => item.status === 'completed').length
+  return jsxs('div', {
+    'data-trajectory-plan': 'true',
+    className: 'mx-1 mb-1 rounded-md border border-(--ui-stroke-secondary) px-1.5 py-1',
+    children: [
+      jsxs('div', { className: 'flex items-baseline gap-1 text-[0.6875rem] text-(--ui-text-tertiary)', children: [
+        jsx('span', { className: 'font-medium text-(--ui-text-secondary)', children: 'Plan' }),
+        jsx('span', { className: 'tabular-nums', children: `${done}/${items.length}` })
+      ] }),
+      jsx('div', { className: 'mt-0.5 flex flex-col', children: items.map(item => jsxs('div', {
+        key: item.id,
+        title: item.content,
+        className: 'flex items-baseline gap-1 text-[0.6875rem]',
+        style: { paddingLeft: item.nested ? '8px' : '0' },
+        children: [
+          jsx('span', {
+            className: 'shrink-0',
+            style: { color: item.status === 'completed' ? 'var(--ui-text-tertiary)' : item.status === 'in_progress' ? 'var(--ui-accent)' : 'var(--ui-text-quaternary)' },
+            children: TODO_MARKS[item.status]
+          }),
+          jsx('span', {
+            className: item.status === 'completed' || item.status === 'cancelled' ? 'min-w-0 truncate text-(--ui-text-tertiary)' : 'min-w-0 truncate text-(--ui-text-secondary)',
+            style: item.status === 'cancelled' ? { textDecoration: 'line-through' } : undefined,
+            children: item.content
+          })
+        ]
+      }, item.id)) })
+    ]
+  })
+}
+
 function TrajectoryPanel() {
   const state = useValue($state)
   const stream = useValue($stream)
   const agents = useValue($agents)
   const approvals = useValue($approvals)
+  const todos = useValue($todos)
   const sessionId = useValue(host.state.focusedSessionId)
   const profile = useValue(host.state.focusedSessionProfile)
   const scrollRef = useRef(null)
@@ -1027,6 +1099,7 @@ function TrajectoryPanel() {
       ] })
     ] }),
     ApprovalBanner({ rows: approvals }),
+    PlanBlock({ items: todos }),
     state.loading && entries.length === 0
       ? jsx('div', { className: 'px-2 py-2 text-[0.75rem] text-(--ui-text-tertiary)', children: 'Reading session history…' })
       : entries.length === 0
@@ -1070,6 +1143,7 @@ export default {
     ctx.onEvent('subagent.progress', applySubagentTool)
     ctx.onEvent('subagent.complete', applySubagentComplete)
     ctx.onEvent('approval.cancelled', applyApprovalCancelled)
+    ctx.onEvent('todo.updated', applyTodoUpdated)
     ctx.onEvent('message.complete', event => {
       const sessionId = event?.session_id
       const profile = event?.profile

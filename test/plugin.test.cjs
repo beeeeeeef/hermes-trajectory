@@ -646,5 +646,36 @@ const history = {
   await broken.sandbox.loadTrajectory('runtime-1', 'tech')
   assert.equal((await broken.sandbox.pollApprovals()).length, 0, 'a failed poll keeps the pane usable')
 
-  console.log('PASS trajectory: history mapping, tool merge, duplicate complete, orphan complete, refresh callback, session race, degraded host, live progress, live stream, subagents, approvals')
+  // ── plan (todo.updated) ────────────────────────────────────────
+  const plan = load({ 'session.history': async () => ({ count: 0, messages: [] }) })
+  await plan.sandbox.loadTrajectory('runtime-1', 'tech')
+  const pushTodo = payload => plan.listeners.get('todo.updated')[0]({ session_id: 'runtime-1', profile: 'tech', payload })
+
+  pushTodo({ revision: 3, todos: [
+    { id: '1', content: 'read the contract', status: 'completed' },
+    { id: '2', content: 'write the test', status: 'in_progress' },
+    { id: '3', content: 'ship it', status: 'pending' },
+    { id: '4', content: 'bad status', status: 'unknown' },
+    { id: '5', content: '   ', status: 'pending' }
+  ] })
+  const planned = plan.sandbox.snapshotTodos()
+  assert.equal(planned.map(row => row.id).join(','), '1,2,3', 'only well-formed rows survive')
+  assert.equal(planned[1].status, 'in_progress')
+  assert.ok(findNode(plan.sandbox.TrajectoryPanel(), 'data-trajectory-plan'), 'the plan is visible while a turn runs')
+
+  pushTodo({ revision: 2, todos: [{ id: '9', content: 'older', status: 'pending' }] })
+  assert.equal(plan.sandbox.snapshotTodos().length, 3, 'an older revision never overwrites a newer one')
+
+  pushTodo({ revision: 3, todos: [{ id: '2', content: 'write the test', status: 'completed' }] })
+  assert.equal(plan.sandbox.snapshotTodos()[0].status, 'completed', 'an equal revision still applies')
+
+  pushTodo({ revision: 4, todos: [] })
+  assert.equal(plan.sandbox.snapshotTodos().length, 0, 'an empty snapshot at a newer revision is a real clear')
+  assert.equal(findNode(plan.sandbox.TrajectoryPanel(), 'data-trajectory-plan'), null)
+
+  pushTodo({ revision: 5, todos: [{ id: 'x', content: 'from another session', status: 'pending' }] })
+  plan.listeners.get('todo.updated')[0]({ session_id: 'other-session', profile: 'tech', payload: { revision: 6, todos: [{ id: 'y', content: 'leak', status: 'pending' }] } })
+  assert.equal(plan.sandbox.snapshotTodos().map(row => row.id).join(','), 'x', 'other sessions do not leak in')
+
+  console.log('PASS trajectory: history mapping, tool merge, duplicate complete, orphan complete, refresh callback, session race, degraded host, live progress, live stream, subagents, approvals, plan')
 })().catch(error => { console.error(error); process.exitCode = 1 })

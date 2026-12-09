@@ -11,6 +11,7 @@ A read-only Hermes Desktop plugin that shows one chat as a chronological ledger 
 - **Live text** — `message.delta` and `reasoning.delta` stream the reply and its thinking into a dashed tail under the last row while a turn runs. Deltas are buffered and painted at most once per animation frame; the tail is cleared when the turn ends, because history owns the finished row.
 - **Delegated work** — when the turn hands work to child agents, a separate block lists them in task order: goal, model, tool count, tokens and duration, each marked `●` while running and `✓` when done. Children are not timeline entries — one delegate call emits dozens of frames and the timeline is capped at 100 — so the block is capped at 20 rows and cleared when the next turn starts.
 - **Waiting on you** — a tool that needs approval blocks the turn without printing anything. While a turn runs the plugin polls `approval.pending` every 2 s and puts a banner above the timeline with the command waiting for an answer; `approval.cancelled` clears it immediately. The plugin shows the queue, it does not answer it.
+- **Plan** — when the agent keeps a todo list, each `todo.updated` snapshot becomes a compact plan above the timeline: `✓` done, `◐` in progress, `○` pending, `✕` cancelled, with a done/total count.
 - **Honest gaps** — a tool row from history has no result or duration in Hermes's display history. It says so instead of showing an empty or fabricated output.
 
 ## Data and privacy
@@ -22,6 +23,7 @@ A read-only Hermes Desktop plugin that shows one chat as a chronological ledger 
 | `tool.progress` | live progress on a running tool row (MCP progress notifications) |
 | `message.delta` / `reasoning.delta` | live reply and thinking text for the turn in progress |
 | `subagent.start` / `subagent.spawn_requested` / `subagent.tool` / `subagent.progress` / `subagent.complete` | the delegated-children block |
+| `todo.updated` | the plan block above the timeline |
 | `approval.pending` (polled) / `approval.cancelled` | the pending-approval banner |
 | `message.start` / `message.complete` | turn activity and a history refresh trigger |
 
@@ -36,6 +38,7 @@ It does **not** write files, make network requests, read a database, or store cr
 - Streamed text is not an entry: it is memory-only, capped at 20,000 characters, and it is not written to history. `reasoning.delta` arrives only while the session's show-reasoning display setting is on; with it off the tail shows the reply alone.
 - Child agents appear only while a turn is running one, and the block is capped at 20 rows. A finished child stays visible until the next turn starts, so the result can be read before it goes away.
 - Approvals are a queue rather than an event: the gateway pushes only `approval.cancelled`, so the plugin asks `approval.pending` itself. The banner can trail the real queue by up to one poll, and it shows the first 20 entries.
+- The plan is live-only: it appears once a todo tool runs while the plugin is watching, and it is not restored from history. A snapshot with an older `revision` is ignored; an empty snapshot at a newer revision clears the block.
 - The plugin shows content after it is available in `session.history`; it does not treat an empty `message.start` payload as the user's prompt.
 - There is no cross-device or complete durable-event replay.
 

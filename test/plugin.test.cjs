@@ -711,6 +711,14 @@ const history = {
   disposals[0]()
   assert.equal(captured.dropped, true, 'unloading the plugin drops its bundles')
 
+  assert.equal(
+    captured.bundles.zh.panel.title,
+    '轨迹',
+    'bundles are nested trees: the host resolves keys by dot-path'
+  )
+  assert.equal(captured.bundles.zh.panel.latest(3), '最近 3 条', 'a nested interpolator still interpolates')
+  assert.equal(captured.bundles.en.panel.title, 'Trajectory')
+
   assert.equal(i18n.sandbox.messageFor('en', 'panel.title'), 'Trajectory')
   assert.equal(i18n.sandbox.messageFor('zh', 'panel.title'), '轨迹')
   assert.equal(i18n.sandbox.messageFor('zh-hant', 'panel.title'), '軌跡')

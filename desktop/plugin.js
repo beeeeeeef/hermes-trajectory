@@ -174,6 +174,24 @@ const MESSAGES = {
   }
 }
 
+/** The host resolves a key by splitting it on '.' and walking nested trees
+ *  (`resolvePath` in i18n/runtime.ts), so the flat catalogue above has to be
+ *  nested before registration. Only this plugin's own lookup stays flat. */
+function nestMessages(messages) {
+  const tree = {}
+  for (const [key, value] of Object.entries(messages)) {
+    const parts = key.split('.')
+    let node = tree
+    for (const part of parts.slice(0, -1)) node = node[part] ?? (node[part] = {})
+    node[parts[parts.length - 1]] = value
+  }
+  return tree
+}
+
+const BUNDLES = Object.fromEntries(
+  Object.entries(MESSAGES).map(([locale, messages]) => [locale, nestMessages(messages)])
+)
+
 /** Resolve one key: requested locale → this plugin's `en` → the key itself. */
 function messageFor(locale, key, ...args) {
   const table = MESSAGES[locale] ?? MESSAGES.en
@@ -1348,7 +1366,7 @@ export default {
   register(ctx) {
     // Strings follow `display.language`; the host drops the bundles on unload.
     if (ctx.i18n && typeof ctx.i18n.register === 'function') {
-      ctx.onDispose(ctx.i18n.register(MESSAGES))
+      ctx.onDispose(ctx.i18n.register(BUNDLES))
     }
     ctx.onEvent('message.start', applyMessageStart)
     ctx.onEvent('tool.start', applyToolStart)

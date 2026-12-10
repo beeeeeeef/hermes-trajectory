@@ -58,6 +58,10 @@ It does **not** write files, make network requests, read a database, or store cr
 
 Hermes Desktop **0.22.3 or newer**. Earlier releases either lack the canonical `tool.complete` payload (`tool_id`, `is_error`, bounded result) or, in the case of 0.22.2, the `session.history` implementation, so live tool rows cannot be built.
 
+## Language
+
+The pane follows the desktop app's own `display.language` — there is no separate switch. Bundles ship for `en`, `zh` and `zh-hant`; every other locale falls back to English, and a key no bundle defines falls through to the key itself. Switching the app's language re-renders the pane immediately.
+
 ## Tests
 
 The plugin has no build step. The mock test loads `desktop/plugin.js` in a Node VM with a fake Hermes SDK:

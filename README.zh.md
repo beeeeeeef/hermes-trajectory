@@ -58,6 +58,10 @@
 
 Hermes Desktop **0.22.3 或更高**。更早的版本要么没有规范的 `tool.complete` 载荷（`tool_id`、`is_error`、截断后的 result），要么（0.22.2）缺少 `session.history` 实现，因此无法构建实时工具行。
 
+## 语言
+
+面板跟随桌面应用自己的 `display.language`，没有单独的语言开关。内置 `en`、`zh`、`zh-hant` 三套文案；其他语言回落到英文，三套都没定义的键原样显示键名。切换应用语言后面板立即重新渲染。
+
 ## 测试
 
 插件没有构建步骤。测试用 Node VM 和伪造的 Hermes SDK 加载 `desktop/plugin.js`：

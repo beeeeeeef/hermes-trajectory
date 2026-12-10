@@ -7,9 +7,204 @@
  *
  * 只读：不写盘、不联网、不直接访问数据库。
  */
-import { atom, host, useValue } from '@hermes/plugin-sdk'
+import { atom, host, usePluginI18n, useValue } from '@hermes/plugin-sdk'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
+
+// Every string the pane shows is keyed here and resolved against the host's
+// active locale (`display.language`) — the plugin never owns the choice. `en`
+// is the fallback and must stay byte-identical to the copy the screenshots and
+// the README quote. A locale we do not ship falls back to `en`, then to the key.
+const MESSAGES = {
+  en: {
+    'panel.title': 'Trajectory',
+    'panel.refresh': 'Refresh',
+    'panel.refreshing': 'Refreshing…',
+    'panel.latest': count => `latest ${count}`,
+    'panel.latestTitle': 'Only the most recent entries are shown',
+    'panel.tools': count => `${count} tools`,
+    'panel.footer': 'Tool output is memory-only; history keeps arguments, not outputs.',
+    'panel.noSession': 'No active session',
+    'panel.noSessionHint': 'Open a chat to see its trajectory.',
+    'panel.empty': 'No records yet.',
+    'panel.emptyHint': 'Send a message to start the ledger.',
+    'row.tool': 'tool',
+    'row.message': 'message',
+    'row.user': 'user',
+    'row.assistant': 'assistant',
+    'row.context': 'context',
+    'row.system': 'system',
+    'row.live': 'live',
+    'row.output': 'output',
+    'row.argsOnly': 'args only',
+    'row.failed': 'failed',
+    'row.liveTitle': 'Result captured while the plugin was running',
+    'row.outputTitle': 'Output came from the session history',
+    'row.argsTitle': 'Arguments came from the session history; output was not stored',
+    'row.expand': 'Expand',
+    'row.collapse': 'Collapse',
+    'row.expandAria': (action, label, preview) => `${action} ${label}: ${preview}`,
+    'row.emptyOutput': '(empty output)',
+    'row.noOutput': 'Tool output is not available for this record.',
+    'row.historicalOutput': 'Historical output not available',
+    'row.assistantNoText': 'Assistant step without text',
+    'row.running': 'Running…',
+    'row.commentary': text => `Commentary: ${text}`,
+    'row.thinking': text => `Thinking: ${text}`,
+    'section.input': 'Input',
+    'section.output': 'Output',
+    'section.response': 'Response',
+    'section.context': 'Context',
+    'section.commentary': 'Commentary',
+    'section.thinking': 'Thinking',
+    'notice.noRecords': 'No records in this session yet.',
+    'notice.historyFailed': 'Could not read session history.',
+    'notice.refreshFailed': 'History refresh failed; showing what this run observed.',
+    'cost.exact': 'How long this step took',
+    'cost.gap': 'Time since the previous step',
+    'plan.title': 'Plan',
+    'approval.waiting': 'Waiting for approval',
+    'approval.waitingN': count => `Waiting for ${count} approvals`,
+    'agents.count': count => `${count} subagent${count > 1 ? 's' : ''}`,
+    'agents.tools': count => `${count} tools`
+  },
+  zh: {
+    'panel.title': '轨迹',
+    'panel.refresh': '刷新',
+    'panel.refreshing': '刷新中…',
+    'panel.latest': count => `最近 ${count} 条`,
+    'panel.latestTitle': '只显示最近的记录',
+    'panel.tools': count => `${count} 个工具`,
+    'panel.footer': '工具输出只留在内存里；历史记录保留参数，不保留输出。',
+    'panel.noSession': '没有打开的会话',
+    'panel.noSessionHint': '打开一个对话就能看到它的轨迹。',
+    'panel.empty': '还没有记录。',
+    'panel.emptyHint': '发一条消息，账本就开始记录了。',
+    'row.tool': '工具',
+    'row.message': '消息',
+    'row.user': '用户',
+    'row.assistant': '助手',
+    'row.context': '上下文',
+    'row.system': '系统',
+    'row.live': '实时',
+    'row.output': '含输出',
+    'row.argsOnly': '仅参数',
+    'row.failed': '失败',
+    'row.liveTitle': '插件运行期间捕获到的结果',
+    'row.outputTitle': '输出来自会话历史',
+    'row.argsTitle': '参数来自会话历史；输出没有保存',
+    'row.expand': '展开',
+    'row.collapse': '收起',
+    'row.expandAria': (action, label, preview) => `${action} ${label}：${preview}`,
+    'row.emptyOutput': '（空输出）',
+    'row.noOutput': '这条记录没有工具输出。',
+    'row.historicalOutput': '历史记录没有保存输出',
+    'row.assistantNoText': '这一步没有文字内容',
+    'row.running': '运行中…',
+    'row.commentary': text => `说明：${text}`,
+    'row.thinking': text => `思考：${text}`,
+    'section.input': '输入',
+    'section.output': '输出',
+    'section.response': '回复',
+    'section.context': '上下文',
+    'section.commentary': '说明',
+    'section.thinking': '思考',
+    'notice.noRecords': '这个会话还没有记录。',
+    'notice.historyFailed': '读取会话历史失败。',
+    'notice.refreshFailed': '历史刷新失败；现在显示的是本次运行观察到的内容。',
+    'cost.exact': '这一步花了多久',
+    'cost.gap': '距上一步的间隔',
+    'plan.title': '计划',
+    'approval.waiting': '等待批准',
+    'approval.waitingN': count => `等待 ${count} 项批准`,
+    'agents.count': count => `${count} 个子代理`,
+    'agents.tools': count => `${count} 个工具`
+  },
+  'zh-hant': {
+    'panel.title': '軌跡',
+    'panel.refresh': '重新整理',
+    'panel.refreshing': '重新整理中…',
+    'panel.latest': count => `最近 ${count} 筆`,
+    'panel.latestTitle': '只顯示最近的紀錄',
+    'panel.tools': count => `${count} 個工具`,
+    'panel.footer': '工具輸出只留在記憶體裡；歷史紀錄保留參數，不保留輸出。',
+    'panel.noSession': '沒有開啟的對話',
+    'panel.noSessionHint': '開啟一個對話就能看到它的軌跡。',
+    'panel.empty': '還沒有紀錄。',
+    'panel.emptyHint': '發一則訊息，帳本就開始記錄了。',
+    'row.tool': '工具',
+    'row.message': '訊息',
+    'row.user': '使用者',
+    'row.assistant': '助理',
+    'row.context': '上下文',
+    'row.system': '系統',
+    'row.live': '即時',
+    'row.output': '含輸出',
+    'row.argsOnly': '僅參數',
+    'row.failed': '失敗',
+    'row.liveTitle': '外掛執行期間捕獲的結果',
+    'row.outputTitle': '輸出來自工作階段歷史',
+    'row.argsTitle': '參數來自工作階段歷史；輸出沒有保存',
+    'row.expand': '展開',
+    'row.collapse': '收合',
+    'row.expandAria': (action, label, preview) => `${action} ${label}：${preview}`,
+    'row.emptyOutput': '（空輸出）',
+    'row.noOutput': '這筆紀錄沒有工具輸出。',
+    'row.historicalOutput': '歷史紀錄沒有保存輸出',
+    'row.assistantNoText': '這一步沒有文字內容',
+    'row.running': '執行中…',
+    'row.commentary': text => `說明：${text}`,
+    'row.thinking': text => `思考：${text}`,
+    'section.input': '輸入',
+    'section.output': '輸出',
+    'section.response': '回覆',
+    'section.context': '上下文',
+    'section.commentary': '說明',
+    'section.thinking': '思考',
+    'notice.noRecords': '這個工作階段還沒有紀錄。',
+    'notice.historyFailed': '讀取工作階段歷史失敗。',
+    'notice.refreshFailed': '歷史重新整理失敗；現在顯示的是本次執行觀察到的內容。',
+    'cost.exact': '這一步花了多久',
+    'cost.gap': '距上一步的間隔',
+    'plan.title': '計畫',
+    'approval.waiting': '等待批准',
+    'approval.waitingN': count => `等待 ${count} 項批准`,
+    'agents.count': count => `${count} 個子代理`,
+    'agents.tools': count => `${count} 個工具`
+  }
+}
+
+/** Resolve one key: requested locale → this plugin's `en` → the key itself. */
+function messageFor(locale, key, ...args) {
+  const table = MESSAGES[locale] ?? MESSAGES.en
+  const value = table[key] ?? MESSAGES.en[key]
+  if (typeof value === 'function') return value(...args)
+  if (typeof value === 'string') {
+    return value.replace(/\{(\d+)\}/g, (match, index) => (args[index] === undefined ? match : String(args[index])))
+  }
+  return key
+}
+
+function translator(locale) {
+  return (key, ...args) => messageFor(locale, key, ...args)
+}
+
+// English is the fallback for helpers called outside a React render (and for
+// the tests). The pane root swaps it for the host's translator on every render.
+let paneT = translator('en')
+
+/**
+ * The host's translator for this plugin. `usePluginI18n` re-renders on a locale
+ * switch, which is the only thing that makes the pane follow `display.language`.
+ * Hosts older than the i18n SDK have no provider: they keep English, and the
+ * binding is resolved once at module load, so the hook order never changes.
+ */
+function useTranslate() {
+  const translate = typeof usePluginI18n === 'function' ? usePluginI18n(ID) : null
+  if (translate) paneT = translate
+  return paneT
+}
+
 
 const ID = 'hermes-trajectory'
 const MAX_ENTRIES = 100
@@ -91,7 +286,7 @@ function fromHistoryRow(row, index) {
   }
 }
 
-function statusText(entry) {
+function statusText(entry, t = paneT) {
   if (entry.kind === 'tool') {
     if (entry.status === 'running') {
       const progress = entry.progress
@@ -102,15 +297,15 @@ function statusText(entry) {
         const parts = [progress.message, share].filter(Boolean)
         if (parts.length > 0) return parts.join(' · ')
       }
-      return 'Running…'
+      return t('row.running')
     }
-    if (entry.resultAvailable) return entry.result ? clip(entry.result, 300) : '(empty output)'
-    return 'Historical output not available'
+    if (entry.resultAvailable) return entry.result ? clip(entry.result, 300) : t('row.emptyOutput')
+    return t('row.historicalOutput')
   }
   if (entry.text) return clip(entry.text, 300)
-  if (entry.commentary) return `Commentary: ${clip(entry.commentary, 280)}`
-  if (entry.reasoning) return `Thinking: ${clip(entry.reasoning, 280)}`
-  return entry.kind === 'assistant' ? 'Assistant step without text' : ''
+  if (entry.commentary) return t('row.commentary', clip(entry.commentary, 280))
+  if (entry.reasoning) return t('row.thinking', clip(entry.reasoning, 280))
+  return entry.kind === 'assistant' ? t('row.assistantNoText') : ''
 }
 
 function mergeEntries(existing, incoming) {
@@ -196,7 +391,7 @@ async function loadTrajectory(sessionId, profile, options = {}) {
       sessionId,
       profile,
       entries: mergeEntries(historyEntries, buffered),
-      notice: rows.length === 0 ? 'No records in this session yet.' : '',
+      notice: rows.length === 0 ? paneT('notice.noRecords') : '',
       loading: false,
       activity: current.activity ?? 'idle'
     })
@@ -209,8 +404,8 @@ async function loadTrajectory(sessionId, profile, options = {}) {
       profile,
       entries: mergeEntries(current.entries, liveToolsFor(sessionId, profile)),
       notice: current.entries.length === 0
-        ? 'Could not read session history.'
-        : 'History refresh failed; showing what this run observed.',
+        ? paneT('notice.historyFailed')
+        : paneT('notice.refreshFailed'),
       loading: false,
       activity: current.activity ?? 'idle'
     })
@@ -450,8 +645,8 @@ function formatGap(seconds) {
   return `${minutes}m ${total % 60}s`
 }
 
-function latestLabel(count) {
-  return `latest ${count}`
+function latestLabel(count, t = paneT) {
+  return t('panel.latest', count)
 }
 
 /** Scroll delta that keeps the clicked point under the pointer after a layout change. */
@@ -485,65 +680,65 @@ function stepCost(entries, index) {
   return gap === null ? null : { seconds: gap, exact: false }
 }
 
-function sourceBadge(entry) {
+function sourceBadge(entry, t = paneT) {
   if (entry.kind !== 'tool') return ''
-  if (entry.origin === 'live') return 'live'
-  return entry.resultAvailable ? 'output' : 'args only'
+  if (entry.origin === 'live') return t('row.live')
+  return entry.resultAvailable ? t('row.output') : t('row.argsOnly')
 }
 
-function sourceTitle(entry) {
+function sourceTitle(entry, t = paneT) {
   if (entry.kind !== 'tool') return ''
-  if (entry.origin === 'live') return 'Result captured while the plugin was running'
-  return entry.resultAvailable ? 'Output came from the session history' : 'Arguments came from the session history; output was not stored'
+  if (entry.origin === 'live') return t('row.liveTitle')
+  return entry.resultAvailable ? t('row.outputTitle') : t('row.argsTitle')
 }
 
-function entryLabel(entry) {
-  if (entry.notice) return 'system'
-  return entry.kind
+function entryLabel(entry, t = paneT) {
+  if (entry.notice) return t('row.system')
+  return t('row.' + entry.kind)
 }
 
 const PREVIEW_LIMIT = 140
 
 /** The one line (or two) a closed row shows for its content. */
-function previewOf(entry) {
+function previewOf(entry, t = paneT) {
   if (entry.kind === 'tool') return entry.args || statusText(entry) || ''
   if (entry.text) return entry.text
-  if (entry.commentary) return `Commentary: ${entry.commentary}`
-  if (entry.reasoning) return `Thinking: ${entry.reasoning}`
+  if (entry.commentary) return t('row.commentary', entry.commentary)
+  if (entry.reasoning) return t('row.thinking', entry.reasoning)
   return ''
 }
 
 /** Everything the open row reveals, in reading order. */
-function detailSectionsOf(entry) {
+function detailSectionsOf(entry, t = paneT) {
   if (entry.kind === 'tool') {
     const sections = []
-    if (entry.args) sections.push({ label: 'Input', text: entry.args, mono: true })
+    if (entry.args) sections.push({ label: t('section.input'), text: entry.args, mono: true })
     sections.push({
-      label: 'Output',
-      text: entry.resultAvailable ? entry.result || '(empty output)' : 'Tool output is not available for this record.',
+      label: t('section.output'),
+      text: entry.resultAvailable ? entry.result || t('row.emptyOutput') : t('row.noOutput'),
       mono: true
     })
     return sections
   }
   const sections = []
   if (entry.text) {
-    const label = entry.notice ? 'Context' : entry.kind === 'assistant' ? 'Response' : null
+    const label = entry.notice ? t('section.context') : entry.kind === 'assistant' ? t('section.response') : null
     sections.push({ label, text: entry.text, mono: false })
   }
-  if (entry.commentary) sections.push({ label: 'Commentary', text: entry.commentary, mono: false })
-  if (entry.reasoning) sections.push({ label: 'Thinking', text: entry.reasoning, mono: false })
+  if (entry.commentary) sections.push({ label: t('section.commentary'), text: entry.commentary, mono: false })
+  if (entry.reasoning) sections.push({ label: t('section.thinking'), text: entry.reasoning, mono: false })
   return sections
 }
 
 /** Whether a row can open, and the label that affordance announces. */
-function disclosureOf(entry) {
-  const sections = detailSectionsOf(entry)
+function disclosureOf(entry, t = paneT) {
+  const sections = detailSectionsOf(entry, t)
   if (sections.length === 0) return { expandable: false, label: '' }
-  const preview = previewOf(entry)
+  const preview = previewOf(entry, t)
   const extra = entry.kind !== 'tool' && Boolean(entry.reasoning || entry.commentary)
   const long = preview.length > PREVIEW_LIMIT
   return entry.kind === 'tool' || extra || long
-    ? { expandable: true, label: 'Expand' }
+    ? { expandable: true, label: t('row.expand') }
     : { expandable: false, label: '' }
 }
 
@@ -636,10 +831,10 @@ function EntryRow({ entry, cost }) {
       jsx('span', {
         title: isTool ? entry.name || 'tool' : undefined,
         className: 'min-w-0 flex-1 truncate font-mono text-[0.75rem] text-(--ui-text-primary)',
-        children: isTool ? entry.name || 'tool' : 'message'
+        children: isTool ? entry.name || paneT('row.tool') : paneT('row.message')
       }),
       entry.failure
-        ? jsx('span', { className: 'shrink-0 rounded-full px-1.5 py-0.5 text-[0.625rem]', style: { backgroundColor: 'color-mix(in srgb, var(--ui-red) 14%, transparent)', color: 'var(--ui-red)' }, children: 'failed' })
+        ? jsx('span', { className: 'shrink-0 rounded-full px-1.5 py-0.5 text-[0.625rem]', style: { backgroundColor: 'color-mix(in srgb, var(--ui-red) 14%, transparent)', color: 'var(--ui-red)' }, children: paneT('row.failed') })
         : null,
       source
         ? jsx('span', {
@@ -651,7 +846,7 @@ function EntryRow({ entry, cost }) {
         : null,
       cost
         ? jsx('span', {
-            title: cost.exact ? 'How long this step took' : 'Time since the previous step',
+            title: cost.exact ? paneT('cost.exact') : paneT('cost.gap'),
             className: 'shrink-0 text-[0.625rem] tabular-nums text-(--ui-text-quaternary)',
             children: formatGap(cost.seconds)
           })
@@ -692,7 +887,7 @@ function EntryRow({ entry, cost }) {
         ? jsx('button', {
             type: 'button',
             'aria-expanded': open,
-            'aria-label': `${open ? 'Collapse' : 'Expand'} ${entryLabel(entry)}: ${preview.slice(0, 80)}`,
+            'aria-label': paneT('row.expandAria', open ? paneT('row.collapse') : paneT('row.expand'), entryLabel(entry), preview.slice(0, 80)),
             className: 'block w-full rounded-lg hover:bg-(--ui-bg-tertiary) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--ui-accent)',
             onClick: toggleOpen,
             onKeyDown: event => {
@@ -842,7 +1037,7 @@ function formatTokens(count) {
 function agentMeta(agent) {
   const parts = []
   if (agent.model) parts.push(agent.model)
-  if (agent.toolCount) parts.push(`${agent.toolCount} tools`)
+  if (agent.toolCount) parts.push(paneT('agents.tools', agent.toolCount))
   if (Number.isFinite(agent.inputTokens) || Number.isFinite(agent.outputTokens)) {
     parts.push(`${formatTokens(agent.inputTokens ?? 0)}/${formatTokens(agent.outputTokens ?? 0)} tok`)
   }
@@ -863,7 +1058,7 @@ function AgentBlock({ store }) {
     'data-trajectory-agents': 'true',
     className: 'mx-1 mb-1 rounded-md border border-(--ui-stroke-secondary) px-1.5 py-1',
     children: [
-      jsx('div', { className: 'px-0.5 pb-1 text-[0.625rem] text-(--ui-text-tertiary)', children: `${rows.length} subagent${rows.length > 1 ? 's' : ''}` }),
+      jsx('div', { className: 'px-0.5 pb-1 text-[0.625rem] text-(--ui-text-tertiary)', children: paneT('agents.count', rows.length) }),
       ...rows.map(agent => {
         const mark = agentMark(agent)
         return jsxs('div', {
@@ -966,7 +1161,7 @@ function ApprovalBanner({ rows }) {
     style: { borderColor: 'var(--ui-warning, #d9a536)' },
     children: [
       jsx('span', { className: 'shrink-0', style: { color: 'var(--ui-warning, #d9a536)' }, children: '⏸' }),
-      jsx('span', { className: 'shrink-0 font-medium', children: rows.length > 1 ? `Waiting for ${rows.length} approvals` : 'Waiting for approval' }),
+      jsx('span', { className: 'shrink-0 font-medium', children: rows.length > 1 ? paneT('approval.waitingN', rows.length) : paneT('approval.waiting') }),
       jsx('span', { className: 'min-w-0 truncate font-mono text-(--ui-text-tertiary)', title: label, children: label })
     ]
   })
@@ -1017,7 +1212,7 @@ function PlanBlock({ items }) {
     className: 'mx-1 mb-1 rounded-md border border-(--ui-stroke-secondary) px-1.5 py-1',
     children: [
       jsxs('div', { className: 'flex items-baseline gap-1 text-[0.6875rem] text-(--ui-text-tertiary)', children: [
-        jsx('span', { className: 'font-medium text-(--ui-text-secondary)', children: 'Plan' }),
+        jsx('span', { className: 'font-medium text-(--ui-text-secondary)', children: paneT('plan.title') }),
         jsx('span', { className: 'tabular-nums', children: `${done}/${items.length}` })
       ] }),
       jsx('div', { className: 'mt-0.5 flex flex-col', children: items.map(item => jsxs('div', {
@@ -1042,7 +1237,16 @@ function PlanBlock({ items }) {
   })
 }
 
+/** The pane tab label. `title` is sampled once at register, so a localized tab
+ *  has to come from `data.tabTitle`, which re-renders on a locale switch. */
+function TrajectoryTabTitle() {
+  useTranslate()
+  return paneT('panel.title')
+}
+
 function TrajectoryPanel() {
+  // Follows `display.language`: the host re-renders this pane on a locale switch.
+  useTranslate()
   const state = useValue($state)
   const stream = useValue($stream)
   const agents = useValue($agents)
@@ -1066,8 +1270,8 @@ function TrajectoryPanel() {
 
   if (!sessionId) {
     return jsxs('div', { className: 'flex h-full flex-col items-center justify-center gap-2 bg-(--ui-surface-background) px-4 text-center', children: [
-      jsx('div', { className: 'text-[0.8125rem] text-(--ui-text-secondary)', children: 'No active session' }),
-      jsx('div', { className: 'text-[0.75rem] text-(--ui-text-tertiary)', children: 'Open a chat to see its trajectory.' })
+      jsx('div', { className: 'text-[0.8125rem] text-(--ui-text-secondary)', children: paneT('panel.noSession') }),
+      jsx('div', { className: 'text-[0.75rem] text-(--ui-text-tertiary)', children: paneT('panel.noSessionHint') })
     ] })
   }
 
@@ -1078,17 +1282,17 @@ function TrajectoryPanel() {
     children: [
     jsxs('div', { className: 'shrink-0', children: [
       jsxs('div', { className: 'flex items-center gap-2 border-b border-(--ui-stroke-secondary) px-2 py-1.5', children: [
-        jsx('div', { className: 'text-sm font-semibold', children: 'Trajectory' }),
+        jsx('div', { className: 'text-sm font-semibold', children: paneT('panel.title') }),
         jsxs('div', { className: 'flex items-baseline gap-2 text-[0.6875rem] tabular-nums text-(--ui-text-tertiary)', children: [
-          jsx('span', { title: 'Only the most recent entries are shown', children: latestLabel(entries.length) }),
-          jsx('span', { className: 'border-l border-(--ui-stroke-secondary) pl-2', children: `${toolCount} tools` })
+          jsx('span', { title: paneT('panel.latestTitle'), children: latestLabel(entries.length, paneT) }),
+          jsx('span', { className: 'border-l border-(--ui-stroke-secondary) pl-2', children: paneT('panel.tools', toolCount) })
         ] }),
         jsx('button', {
           type: 'button',
           disabled: state.loading,
           className: 'ml-auto min-h-7 rounded-md border border-(--ui-stroke-secondary) px-2 text-[0.75rem] text-(--ui-text-secondary) enabled:hover:bg-(--ui-bg-tertiary) disabled:opacity-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--ui-accent)',
           onClick: () => { void loadTrajectory(sessionId, profile, { replace: false }) },
-          children: state.loading ? 'Refreshing…' : 'Refresh'
+          children: state.loading ? paneT('panel.refreshing') : paneT('panel.refresh')
         })
       ] })
     ] }),
@@ -1109,8 +1313,8 @@ function TrajectoryPanel() {
         ? state.notice
           ? jsx('div', { className: 'px-2 py-2 text-[0.75rem] text-(--ui-text-tertiary)', children: state.notice })
           : jsxs('div', { className: 'flex flex-col gap-1 px-2 py-2', children: [
-              jsx('div', { className: 'text-[0.75rem] text-(--ui-text-secondary)', children: 'No records yet.' }),
-              jsx('div', { className: 'text-[0.6875rem] text-(--ui-text-tertiary)', children: 'Send a message to start the ledger.' })
+              jsx('div', { className: 'text-[0.75rem] text-(--ui-text-secondary)', children: paneT('panel.empty') }),
+              jsx('div', { className: 'text-[0.6875rem] text-(--ui-text-tertiary)', children: paneT('panel.emptyHint') })
             ] })
         : jsx('div', { className: 'px-1 pt-1', children: entries.map((entry, index) => jsx(EntryRow, { entry, cost: stepCost(entries, index) }, entry.key)) }),
     AgentBlock({ store: agents }),
@@ -1124,7 +1328,7 @@ function TrajectoryPanel() {
       ? jsx('div', { className: 'px-2 py-1 text-[0.6875rem] text-(--ui-text-quaternary)', children: state.notice })
       : null,
     entries.length > 0
-      ? jsx('div', { className: 'border-t border-(--ui-stroke-secondary) px-2 py-2 text-[0.6875rem] text-(--ui-text-tertiary)', children: 'Tool output is memory-only; history keeps arguments, not outputs.' })
+      ? jsx('div', { className: 'border-t border-(--ui-stroke-secondary) px-2 py-2 text-[0.6875rem] text-(--ui-text-tertiary)', children: paneT('panel.footer') })
       : null
     ] }),
     pinned.length > 0
@@ -1142,6 +1346,10 @@ export default {
   name: 'Trajectory',
   defaultEnabled: true,
   register(ctx) {
+    // Strings follow `display.language`; the host drops the bundles on unload.
+    if (ctx.i18n && typeof ctx.i18n.register === 'function') {
+      ctx.onDispose(ctx.i18n.register(MESSAGES))
+    }
     ctx.onEvent('message.start', applyMessageStart)
     ctx.onEvent('tool.start', applyToolStart)
     ctx.onEvent('tool.complete', applyToolComplete)
@@ -1165,8 +1373,13 @@ export default {
     ctx.register({
       id: 'panel',
       area: 'panes',
-      title: 'Trajectory',
-      data: { placement: 'right', width: '380px' },
+      title: paneT('panel.title'),
+      data: {
+        placement: 'right',
+        width: '380px',
+        tabTitle: () => jsx(TrajectoryTabTitle, {}),
+        tabTitleText: () => paneT('panel.title')
+      },
       render: () => jsx(TrajectoryPanel, {})
     })
 

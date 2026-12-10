@@ -50,6 +50,7 @@ function load(requests, options = {}) {
     clearInterval: () => {},
     jsx: (type, props) => ({ type, props }),
     jsxs: (type, props) => ({ type, props }),
+    ...(options.usePluginI18n ? { usePluginI18n: options.usePluginI18n } : {}),
     console,
     Date,
     Map,
@@ -687,5 +688,55 @@ const history = {
   plan.listeners.get('todo.updated')[0]({ session_id: 'other-session', profile: 'tech', payload: { revision: 6, todos: [{ id: 'y', content: 'leak', status: 'pending' }] } })
   assert.equal(plan.sandbox.snapshotTodos().map(row => row.id).join(','), 'x', 'other sessions do not leak in')
 
-  console.log('PASS trajectory: history mapping, tool merge, duplicate complete, orphan complete, refresh callback, session race, degraded host, live progress, live stream, subagents, approvals, plan')
+  // ── i18n: every string follows the host language ───────────────
+  const captured = {}
+  const disposals = []
+  const i18n = load({}, {
+    ctx: {
+      onDispose: fn => { disposals.push(fn); return () => {} },
+      i18n: {
+        register: bundles => {
+          captured.bundles = bundles
+          return () => { captured.dropped = true }
+        }
+      }
+    }
+  })
+  assert.deepEqual(
+    Object.keys(captured.bundles).sort(),
+    ['en', 'zh', 'zh-hant'],
+    'register hands en, zh and zh-hant to ctx.i18n'
+  )
+  assert.equal(disposals.length, 1, 'the bundles are disposed with the plugin')
+  disposals[0]()
+  assert.equal(captured.dropped, true, 'unloading the plugin drops its bundles')
+
+  assert.equal(i18n.sandbox.messageFor('en', 'panel.title'), 'Trajectory')
+  assert.equal(i18n.sandbox.messageFor('zh', 'panel.title'), '轨迹')
+  assert.equal(i18n.sandbox.messageFor('zh-hant', 'panel.title'), '軌跡')
+  assert.equal(i18n.sandbox.messageFor('zh', 'nope.key'), 'nope.key', 'an unknown key falls through to the key itself')
+  assert.equal(i18n.sandbox.messageFor('zh', 'panel.latest', 7), '最近 7 条', 'a function message interpolates')
+  assert.equal(i18n.sandbox.messageFor('pl', 'panel.title'), 'Trajectory', 'a locale we do not ship falls back to English')
+
+  const historical = i18n.sandbox.fromHistoryRow({ role: 'tool', tool_call_id: 'c1', name: 'terminal', args: { command: 'pwd' } }, 0)
+  assert.equal(i18n.sandbox.statusText(historical), 'Historical output not available', 'the default translator stays English')
+  const zhText = i18n.sandbox.translator('zh')
+  assert.match(i18n.sandbox.statusText(historical, zhText), /历史/, 'a passed translator localizes helper output')
+
+  const holder = {}
+  const localized = load({}, { usePluginI18n: () => holder.sandbox.translator('zh') })
+  holder.sandbox = localized.sandbox
+  const textsOf = node => {
+    if (node === null || node === undefined) return []
+    if (typeof node === 'string') return [node]
+    if (typeof node === 'number') return [String(node)]
+    if (Array.isArray(node)) return node.flatMap(textsOf)
+    return node.props ? textsOf(node.props.children) : []
+  }
+  assert.ok(
+    textsOf(localized.sandbox.TrajectoryPanel()).includes('还没有记录。'),
+    'the pane renders in the host language'
+  )
+
+  console.log('PASS trajectory: history mapping, tool merge, duplicate complete, orphan complete, refresh callback, session race, degraded host, live progress, live stream, subagents, approvals, plan, i18n')
 })().catch(error => { console.error(error); process.exitCode = 1 })
